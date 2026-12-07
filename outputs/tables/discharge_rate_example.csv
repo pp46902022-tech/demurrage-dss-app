@@ -1,0 +1,4 @@
+Link,Capacity (t/h),Headroom vs required (t/h),Bottleneck
+Vessel cargo pumps,3958,-780,True
+Shore pipeline at manifold pressure limit,4552,-187,False
+Receiving tanks (max fill x parallel),6000,1262,False

@@ -1,0 +1,514 @@
+{
+ "label": "SYNTHETIC - ILLUSTRATIVE ONLY - NOT REFINERY DATA",
+ "ullage": {
+  "status": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+  "comparison": [
+   {
+    "Plan": "Greedy (FIFO, most-ullage first)",
+    "total_delay_days": 10,
+    "demurrage_inr": 40480000.0,
+    "changeovers": 5,
+    "cdu_shortfall_t": 0,
+    "total_cost_inr": 41730000.0
+   },
+   {
+    "Plan": "Ullage MILP",
+    "total_delay_days": 0,
+    "demurrage_inr": 0.0,
+    "changeovers": 6,
+    "cdu_shortfall_t": 8000,
+    "total_cost_inr": 13500000.000000017
+   }
+  ],
+  "designation": {
+   "T1": "MS",
+   "T2": "MS",
+   "T3": "MS",
+   "T4": "LS",
+   "T5": "LS",
+   "T6": "HS",
+   "T7": "HS",
+   "T8": "HS"
+  },
+  "milp_alloc": [
+   {
+    "parcel": "P1",
+    "vessel": "Suezmax A (Basrah Medium)",
+    "grade": "MS",
+    "arrival_day": 2,
+    "receive_day": 2,
+    "delay_days": 0,
+    "tank": "T2",
+    "tonnes": 42000.0
+   },
+   {
+    "parcel": "P1",
+    "vessel": "Suezmax A (Basrah Medium)",
+    "grade": "MS",
+    "arrival_day": 2,
+    "receive_day": 2,
+    "delay_days": 0,
+    "tank": "T3",
+    "tonnes": 62000.0
+   },
+   {
+    "parcel": "P1",
+    "vessel": "Suezmax A (Basrah Medium)",
+    "grade": "MS",
+    "arrival_day": 2,
+    "receive_day": 2,
+    "delay_days": 0,
+    "tank": "T7",
+    "tonnes": 31000.0
+   },
+   {
+    "parcel": "P2",
+    "vessel": "Aframax B (Bonny Light)",
+    "grade": "LS",
+    "arrival_day": 7,
+    "receive_day": 7,
+    "delay_days": 0,
+    "tank": "T4",
+    "tonnes": 37000.0
+   },
+   {
+    "parcel": "P2",
+    "vessel": "Aframax B (Bonny Light)",
+    "grade": "LS",
+    "arrival_day": 7,
+    "receive_day": 7,
+    "delay_days": 0,
+    "tank": "T5",
+    "tonnes": 55000.0
+   },
+   {
+    "parcel": "P3",
+    "vessel": "Aframax C (Basrah Heavy)",
+    "grade": "HS",
+    "arrival_day": 11,
+    "receive_day": 11,
+    "delay_days": 0,
+    "tank": "T6",
+    "tonnes": 31000.0
+   },
+   {
+    "parcel": "P3",
+    "vessel": "Aframax C (Basrah Heavy)",
+    "grade": "HS",
+    "arrival_day": 11,
+    "receive_day": 11,
+    "delay_days": 0,
+    "tank": "T8",
+    "tonnes": 65000.0
+   },
+   {
+    "parcel": "P4",
+    "vessel": "Suezmax D (Arab Medium)",
+    "grade": "MS",
+    "arrival_day": 16,
+    "receive_day": 16,
+    "delay_days": 0,
+    "tank": "T1",
+    "tonnes": 62000.0
+   },
+   {
+    "parcel": "P4",
+    "vessel": "Suezmax D (Arab Medium)",
+    "grade": "MS",
+    "arrival_day": 16,
+    "receive_day": 16,
+    "delay_days": 0,
+    "tank": "T2",
+    "tonnes": 62000.0
+   },
+   {
+    "parcel": "P4",
+    "vessel": "Suezmax D (Arab Medium)",
+    "grade": "MS",
+    "arrival_day": 16,
+    "receive_day": 16,
+    "delay_days": 0,
+    "tank": "T6",
+    "tonnes": 16000.0
+   }
+  ],
+  "greedy_alloc": [
+   {
+    "parcel": "P1",
+    "vessel": "Suezmax A (Basrah Medium)",
+    "grade": "MS",
+    "arrival_day": 2,
+    "receive_day": 2.0,
+    "delay_days": 0,
+    "tank": "T7",
+    "tonnes": 56000.0
+   },
+   {
+    "parcel": "P1",
+    "vessel": "Suezmax A (Basrah Medium)",
+    "grade": "MS",
+    "arrival_day": 2,
+    "receive_day": 2.0,
+    "delay_days": 0,
+    "tank": "T3",
+    "tonnes": 53000.0
+   },
+   {
+    "parcel": "P1",
+    "vessel": "Suezmax A (Basrah Medium)",
+    "grade": "MS",
+    "arrival_day": 2,
+    "receive_day": 2.0,
+    "delay_days": 0,
+    "tank": "T2",
+    "tonnes": 26000.0
+   },
+   {
+    "parcel": "P2",
+    "vessel": "Aframax B (Bonny Light)",
+    "grade": "LS",
+    "arrival_day": 7,
+    "receive_day": 7.0,
+    "delay_days": 0,
+    "tank": "T8",
+    "tonnes": 65000.0
+   },
+   {
+    "parcel": "P2",
+    "vessel": "Aframax B (Bonny Light)",
+    "grade": "LS",
+    "arrival_day": 7,
+    "receive_day": 7.0,
+    "delay_days": 0,
+    "tank": "T4",
+    "tonnes": 27000.0
+   },
+   {
+    "parcel": "P4",
+    "vessel": "Suezmax D (Arab Medium)",
+    "grade": "MS",
+    "arrival_day": 16,
+    "receive_day": 16.0,
+    "delay_days": 0,
+    "tank": "T1",
+    "tonnes": 62000.0
+   },
+   {
+    "parcel": "P4",
+    "vessel": "Suezmax D (Arab Medium)",
+    "grade": "MS",
+    "arrival_day": 16,
+    "receive_day": 16.0,
+    "delay_days": 0,
+    "tank": "T2",
+    "tonnes": 62000.0
+   },
+   {
+    "parcel": "P4",
+    "vessel": "Suezmax D (Arab Medium)",
+    "grade": "MS",
+    "arrival_day": 16,
+    "receive_day": 16.0,
+    "delay_days": 0,
+    "tank": "T6",
+    "tonnes": 16000.0
+   },
+   {
+    "parcel": "P3",
+    "vessel": "Aframax C (Basrah Heavy)",
+    "grade": "HS",
+    "arrival_day": 11,
+    "receive_day": null,
+    "delay_days": 10,
+    "tank": "(not received)",
+    "tonnes": 96000.0
+   }
+  ]
+ },
+ "rate_example": {
+  "required_tph": 4738.154613466334,
+  "achievable_tph": 3958.3333333333335,
+  "bottleneck": "Vessel cargo pumps",
+  "status": "NOT ACHIEVABLE",
+  "margin": -0.1645833333333333,
+  "available_pumping_h": 20.05,
+  "expected_pumping_h": 24.7,
+  "expected_countable_h": 39.95,
+  "expected_overrun_h": 3.950000000000003,
+  "expected_demurrage_usd": 7406.250000000005,
+  "extra_capacity_needed_tph": 779.8212801330005,
+  "stoppage_h": 2.25,
+  "slow_fill_loss_h": 0.7,
+  "pipeline": {
+   "tph": 4551.649757660756,
+   "velocity_ms": 3.223799772721113,
+   "reynolds": 204711.28556779068,
+   "friction": 0.015991994502901844
+  }
+ },
+ "pipeline_sens": [
+  {
+   "max_manifold_bar": 5,
+   "viscosity_cst": 5,
+   "tph": 3657.3654034707192
+  },
+  {
+   "max_manifold_bar": 5,
+   "viscosity_cst": 12,
+   "tph": 3425.0284543423854
+  },
+  {
+   "max_manifold_bar": 5,
+   "viscosity_cst": 30,
+   "tph": 3141.2812287287657
+  },
+  {
+   "max_manifold_bar": 6,
+   "viscosity_cst": 5,
+   "tph": 4283.333771128713
+  },
+  {
+   "max_manifold_bar": 6,
+   "viscosity_cst": 12,
+   "tph": 4022.740871119352
+  },
+  {
+   "max_manifold_bar": 6,
+   "viscosity_cst": 30,
+   "tph": 3700.342632733197
+  },
+  {
+   "max_manifold_bar": 7,
+   "viscosity_cst": 5,
+   "tph": 4835.761906151855
+  },
+  {
+   "max_manifold_bar": 7,
+   "viscosity_cst": 12,
+   "tph": 4551.649757660756
+  },
+  {
+   "max_manifold_bar": 7,
+   "viscosity_cst": 30,
+   "tph": 4196.334333283815
+  },
+  {
+   "max_manifold_bar": 8,
+   "viscosity_cst": 5,
+   "tph": 5336.021816595054
+  },
+  {
+   "max_manifold_bar": 8,
+   "viscosity_cst": 12,
+   "tph": 5031.633212266253
+  },
+  {
+   "max_manifold_bar": 8,
+   "viscosity_cst": 30,
+   "tph": 4647.381372616497
+  },
+  {
+   "max_manifold_bar": 10,
+   "viscosity_cst": 5,
+   "tph": 6226.167486559522
+  },
+  {
+   "max_manifold_bar": 10,
+   "viscosity_cst": 12,
+   "tph": 5887.823911007757
+  },
+  {
+   "max_manifold_bar": 10,
+   "viscosity_cst": 30,
+   "tph": 5453.936324905891
+  }
+ ],
+ "screen": {
+  "share_flagged_all": 0.92,
+  "share_not_achievable_all": 0.8733333333333333,
+  "test_n": 50,
+  "test_auc_ratio": 0.745,
+  "test_auc_pred_hours": 0.7341666666666666,
+  "test_precision": 0.6590909090909091,
+  "test_recall": 0.9666666666666667,
+  "corr_pred_actual_h": 0.4670284071132838,
+  "bottleneck_counts": {
+   "Vessel cargo pumps": 82,
+   "Shore pipeline at manifold pressure limit": 68
+  }
+ },
+ "avoid_voyage": {
+  "table": [
+   {
+    "lever": "Current plan",
+    "p_demurrage": 0.74,
+    "e_dem_usd": 30175.957,
+    "dem_h_saved": 0.0,
+    "gross_h_saved": 0.0,
+    "avoided_inr": 0.0,
+    "cost_inr": 0.0,
+    "net_inr": 0.0
+   },
+   {
+    "lever": "Ullage ready 4 h earlier",
+    "p_demurrage": 0.693,
+    "e_dem_usd": 26147.189,
+    "dem_h_saved": 2.149,
+    "gross_h_saved": 2.336,
+    "avoided_inr": 354531.581,
+    "cost_inr": 60000.0,
+    "net_inr": 294531.581
+   },
+   {
+    "lever": "Shore receipt +500 t/h",
+    "p_demurrage": 0.682,
+    "e_dem_usd": 27485.108,
+    "dem_h_saved": 1.435,
+    "gross_h_saved": 1.867,
+    "avoided_inr": 236794.779,
+    "cost_inr": 125000.0,
+    "net_inr": 111794.779
+   },
+   {
+    "lever": "Berth window: Later window (berth expected free)",
+    "p_demurrage": 0.623,
+    "e_dem_usd": 15563.985,
+    "dem_h_saved": 7.793,
+    "gross_h_saved": 8.66,
+    "avoided_inr": 1285853.567,
+    "cost_inr": 0.0,
+    "net_inr": 1285853.567
+   },
+   {
+    "lever": "Tank switching done before arrival",
+    "p_demurrage": 0.644,
+    "e_dem_usd": 25362.669,
+    "dem_h_saved": 2.567,
+    "gross_h_saved": 3.553,
+    "avoided_inr": 423569.368,
+    "cost_inr": 40000.0,
+    "net_inr": 383569.368
+   },
+   {
+    "lever": "All selected levers together",
+    "p_demurrage": 0.365,
+    "e_dem_usd": 6909.872,
+    "dem_h_saved": 12.409,
+    "gross_h_saved": 16.332,
+    "avoided_inr": 2047415.49,
+    "cost_inr": 225000.0,
+    "net_inr": 1822415.49
+   }
+  ],
+  "interaction_inr": -253333.80511999992
+ },
+ "avoid_fleet": {
+  "table": [
+   {
+    "What if": "Ullage ready 4 h earlier",
+    "P(demurrage)": 0.6893,
+    "Demurrage h avoided / voyage": 1.0344,
+    "Avoided \u20b9 lakh / voyage": 1.7505,
+    "Lever cost \u20b9 lakh / voyage": 0.6,
+    "Net \u20b9 lakh / voyage": 1.1505,
+    "Net \u20b9 crore / year": 0.5752
+   },
+   {
+    "What if": "Shore receipt +500 t/h",
+    "P(demurrage)": 0.6487,
+    "Demurrage h avoided / voyage": 2.02,
+    "Avoided \u20b9 lakh / voyage": 3.6532,
+    "Lever cost \u20b9 lakh / voyage": 1.25,
+    "Net \u20b9 lakh / voyage": 2.4032,
+    "Net \u20b9 crore / year": 1.2016
+   },
+   {
+    "What if": "Later berth window (berth expected free)",
+    "P(demurrage)": 0.5883,
+    "Demurrage h avoided / voyage": 7.7386,
+    "Avoided \u20b9 lakh / voyage": 13.1498,
+    "Lever cost \u20b9 lakh / voyage": 0.0,
+    "Net \u20b9 lakh / voyage": 13.1498,
+    "Net \u20b9 crore / year": 6.5749
+   },
+   {
+    "What if": "Tank switching done before arrival",
+    "P(demurrage)": 0.627,
+    "Demurrage h avoided / voyage": 2.2938,
+    "Avoided \u20b9 lakh / voyage": 4.0244,
+    "Lever cost \u20b9 lakh / voyage": 0.4,
+    "Net \u20b9 lakh / voyage": 3.6244,
+    "Net \u20b9 crore / year": 1.8122
+   },
+   {
+    "What if": "All four together",
+    "P(demurrage)": 0.365,
+    "Demurrage h avoided / voyage": 11.9711,
+    "Avoided \u20b9 lakh / voyage": 20.6897,
+    "Lever cost \u20b9 lakh / voyage": 2.25,
+    "Net \u20b9 lakh / voyage": 18.4397,
+    "Net \u20b9 crore / year": 9.2198
+   }
+  ],
+  "baseline_p": 0.7086666666666667,
+  "baseline_e_dem_usd": 31020.612873333335
+ },
+ "marginal": {
+  "ullage": [
+   {
+    "hours": 0,
+    "avoided_lakh_per_voyage": 0.0
+   },
+   {
+    "hours": 2,
+    "avoided_lakh_per_voyage": 0.903
+   },
+   {
+    "hours": 4,
+    "avoided_lakh_per_voyage": 1.762
+   },
+   {
+    "hours": 8,
+    "avoided_lakh_per_voyage": 3.352
+   },
+   {
+    "hours": 12,
+    "avoided_lakh_per_voyage": 4.682
+   },
+   {
+    "hours": 16,
+    "avoided_lakh_per_voyage": 5.743
+   },
+   {
+    "hours": 24,
+    "avoided_lakh_per_voyage": 6.944
+   }
+  ],
+  "shore": [
+   {
+    "tph": 0,
+    "avoided_lakh_per_voyage": 0.0
+   },
+   {
+    "tph": 250,
+    "avoided_lakh_per_voyage": 2.038
+   },
+   {
+    "tph": 500,
+    "avoided_lakh_per_voyage": 3.665
+   },
+   {
+    "tph": 750,
+    "avoided_lakh_per_voyage": 4.917
+   },
+   {
+    "tph": 1000,
+    "avoided_lakh_per_voyage": 5.931
+   },
+   {
+    "tph": 1500,
+    "avoided_lakh_per_voyage": 7.356
+   }
+  ]
+ }
+}

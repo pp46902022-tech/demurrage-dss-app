@@ -1,0 +1,6 @@
+model,target,MAE,RMSE,R2
+Baseline (train mean),discharge_duration_h,6.873,8.735,-0.0
+Linear regression,discharge_duration_h,4.181,5.841,0.553
+Decision tree (depth 3),discharge_duration_h,4.95,6.691,0.413
+Random forest,discharge_duration_h,4.493,6.113,0.51
+Gradient boosting,discharge_duration_h,4.671,6.345,0.472

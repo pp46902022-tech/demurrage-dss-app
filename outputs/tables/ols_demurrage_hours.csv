@@ -1,0 +1,9 @@
+,coef,se,t,p
+const,20.6132,4.5673,4.5132,0.0
+wait_congestion_h,0.9497,0.0212,44.7007,0.0
+wait_ullage_h,0.8187,0.0516,15.8635,0.0
+wait_customs_h,0.6888,0.2487,2.7691,0.0064
+wait_weather_h,0.7732,0.0777,9.9478,0.0
+slow_receipt_h,0.66,0.0709,9.3035,0.0
+shore_interruptions_h,0.7403,0.2519,2.9391,0.0038
+laytime_allowed_h,-0.7581,0.1191,-6.3638,0.0

@@ -1,0 +1,6 @@
+start,end,hours,cause,description,side,controllability,phase,treatment,weight,counted_h,basis
+2025-11-03 10:00:00,2025-11-03 13:00:00,3.0,BERTH_PREP,"Hose connection, sampling, ullaging",JOINT,Baseline,LAYTIME,FULL,1.0,3.0,Time counts in full (no applicable exception)
+2025-11-03 13:00:00,2025-11-03 23:00:00,10.0,DISCHARGE_NORMAL,Pumping at unconstrained rate,JOINT,Baseline,LAYTIME,FULL,1.0,10.0,Time counts in full (no applicable exception)
+2025-11-03 23:00:00,2025-11-04 00:00:00,1.0,TANK_CHANGEOVER,Stoppage for shore tank changeover,SHORE,Controlled,LAYTIME,FULL,1.0,1.0,Time counts in full (no applicable exception)
+2025-11-04 00:00:00,2025-11-04 11:00:00,11.0,DISCHARGE_NORMAL,Pumping at unconstrained rate,JOINT,Baseline,LAYTIME,FULL,1.0,11.0,Time counts in full (no applicable exception)
+2025-11-04 11:00:00,2025-11-04 13:00:00,2.0,POST_DISCHARGE,Completion to hoses disconnected,JOINT,Baseline,LAYTIME,FULL,1.0,2.0,Time counts in full (no applicable exception)

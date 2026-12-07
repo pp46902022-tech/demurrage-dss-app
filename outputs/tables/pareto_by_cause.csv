@@ -1,0 +1,10 @@
+group,dem_usd_prop,dem_usd_chrono,countable_h,gross_h,share_prop_%,cum_%,dem_inr_cr_prop
+Port congestion,657188.45,212883.25,414.83,414.83,40.59,40.59,5.78
+Slow receipt (shore),336164.86,312427.09,289.94,289.94,20.76,61.35,2.96
+Tank ullage,281296.88,77319.71,197.28,197.28,17.37,78.73,2.48
+Pump/line/tank readiness,145775.27,112205.16,152.54,165.11,9.0,87.73,1.28
+Weather,140336.74,38347.86,114.76,135.37,8.67,96.4,1.23
+Shifting (contractual),28737.56,32865.77,16.75,97.06,1.77,98.17,0.25
+Customs & documentation,18275.69,5218.66,16.27,16.27,1.13,99.3,0.16
+Structural (laytime < normal ops),11323.56,827831.53,0.0,0.0,0.7,100.0,0.1
+Vessel-related,0.0,0.0,0.0,6.47,0.0,100.0,0.0

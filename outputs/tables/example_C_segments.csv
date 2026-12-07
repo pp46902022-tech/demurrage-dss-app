@@ -1,0 +1,17 @@
+start,end,hours,cause,description,side,controllability,phase,treatment,weight,counted_h,basis
+2025-07-15 12:00:00,2025-07-15 22:00:00,10.0,ULLAGE_NOT_READY,Refinery unable to receive - insufficient ullage,SHORE,Controlled,LAYTIME,FULL,1.0,10.0,Time counts in full (no applicable exception)
+2025-07-15 22:00:00,2025-07-16 00:30:00,2.5,SHIFTING_ANCH_TO_BERTH,Shifting from anchorage to berth,CONTRACT,Contractual,LAYTIME,EXCLUDED,0.0,0.0,ASBATANKVOY Pt II cl.7: time moving from anchorage to berth does not count as used laytime
+2025-07-16 00:30:00,2025-07-16 03:30:00,3.0,BERTH_PREP,"Hose connection, sampling, ullaging",JOINT,Baseline,LAYTIME,FULL,1.0,3.0,Time counts in full (no applicable exception)
+2025-07-16 03:30:00,2025-07-16 09:00:00,5.5,DISCHARGE_NORMAL,Pumping at unconstrained rate,JOINT,Baseline,LAYTIME,FULL,1.0,5.5,Time counts in full (no applicable exception)
+2025-07-16 09:00:00,2025-07-16 10:30:00,1.5,TANK_CHANGEOVER,Stoppage for shore tank changeover,SHORE,Controlled,LAYTIME,FULL,1.0,1.5,Time counts in full (no applicable exception)
+2025-07-16 10:30:00,2025-07-16 14:00:00,3.5,DISCHARGE_NORMAL,Pumping at unconstrained rate,JOINT,Baseline,LAYTIME,FULL,1.0,3.5,Time counts in full (no applicable exception)
+2025-07-16 14:00:00,2025-07-16 18:00:00,4.0,SHORE_BREAKDOWN,Shore pump/line/equipment breakdown,SHORE,Controlled,LAYTIME,HALF,0.5,2.0,"ASBATANKVOY Pt II cl.8: delay from fire, explosion, storm, strike, breakdown of charterer/terminal plant counts at half rate"
+2025-07-16 18:00:00,2025-07-16 22:00:00,4.0,DISCHARGE_NORMAL,Pumping at unconstrained rate,JOINT,Baseline,LAYTIME,FULL,1.0,4.0,Time counts in full (no applicable exception)
+2025-07-16 22:00:00,2025-07-17 00:00:00,2.0,VESSEL_PUMP,Vessel pump breakdown,VESSEL,Vessel,LAYTIME,EXCLUDED,0.0,0.0,General principle: time lost through vessel's own breakdown/fault does not count
+2025-07-17 00:00:00,2025-07-17 04:00:00,4.0,DISCHARGE_NORMAL,Pumping at unconstrained rate,JOINT,Baseline,LAYTIME,FULL,1.0,4.0,Time counts in full (no applicable exception)
+2025-07-17 04:00:00,2025-07-17 05:30:00,1.5,TANK_CHANGEOVER,Stoppage for shore tank changeover,SHORE,Controlled,LAYTIME,FULL,1.0,1.5,Time counts in full (no applicable exception)
+2025-07-17 05:30:00,2025-07-17 06:30:00,1.0,DISCHARGE_NORMAL,Pumping at unconstrained rate,JOINT,Baseline,LAYTIME,FULL,1.0,1.0,Time counts in full (no applicable exception)
+2025-07-17 06:30:00,2025-07-17 09:00:00,2.5,DISCHARGE_NORMAL,Pumping at unconstrained rate,JOINT,Baseline,DEMURRAGE,FULL,1.0,2.5,Time counts in full (no applicable exception)
+2025-07-17 09:00:00,2025-07-17 12:00:00,3.0,WEATHER_STORM,Discharge stopped - storm,EXTERNAL,External,DEMURRAGE,HALF,0.5,1.5,"ASBATANKVOY Pt II cl.8: delay from fire, explosion, storm, strike, breakdown of charterer/terminal plant counts at half rate"
+2025-07-17 12:00:00,2025-07-17 17:30:00,5.5,SLOW_RECEIPT_SHORE,Extra pumping time - shore receiving limit / backpressure,SHORE,Controlled,DEMURRAGE,FULL,1.0,5.5,Time counts in full (no applicable exception)
+2025-07-17 17:30:00,2025-07-17 19:30:00,2.0,POST_DISCHARGE,Completion to hoses disconnected,JOINT,Baseline,DEMURRAGE,FULL,1.0,2.0,Time counts in full (no applicable exception)

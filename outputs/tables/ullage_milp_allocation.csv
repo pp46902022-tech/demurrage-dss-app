@@ -1,0 +1,11 @@
+parcel,vessel,grade,arrival_day,receive_day,delay_days,tank,tonnes
+P1,Suezmax A (Basrah Medium),MS,2,2,0,T2,42000.0
+P1,Suezmax A (Basrah Medium),MS,2,2,0,T3,62000.0
+P1,Suezmax A (Basrah Medium),MS,2,2,0,T7,31000.0
+P2,Aframax B (Bonny Light),LS,7,7,0,T4,37000.0
+P2,Aframax B (Bonny Light),LS,7,7,0,T5,55000.0
+P3,Aframax C (Basrah Heavy),HS,11,11,0,T6,31000.0
+P3,Aframax C (Basrah Heavy),HS,11,11,0,T8,65000.0
+P4,Suezmax D (Arab Medium),MS,16,16,0,T1,62000.0
+P4,Suezmax D (Arab Medium),MS,16,16,0,T2,62000.0
+P4,Suezmax D (Arab Medium),MS,16,16,0,T6,16000.0

@@ -1,0 +1,6 @@
+start,end,hours,cause,description,side,controllability,phase,treatment,weight,counted_h,basis
+2026-01-01 14:00:00,2026-01-03 02:00:00,36.0,PORT_CONGESTION,Berth occupied by another vessel,PORT,Influenced,LAYTIME,FULL,1.0,36.0,Time counts in full (no applicable exception)
+2026-01-03 02:00:00,2026-01-03 05:00:00,3.0,SHIFTING_ANCH_TO_BERTH,Shifting from anchorage to berth,CONTRACT,Contractual,DEMURRAGE,FULL (on demurrage),1.0,3.0,Purchase contract: shifting anchorage-to-berth excluded (configured)
+2026-01-03 05:00:00,2026-01-03 08:00:00,3.0,BERTH_PREP,"Hose connection, sampling, ullaging",JOINT,Baseline,DEMURRAGE,FULL,1.0,3.0,Time counts in full (no applicable exception)
+2026-01-03 08:00:00,2026-01-04 08:00:00,24.0,DISCHARGE_NORMAL,Pumping at unconstrained rate,JOINT,Baseline,DEMURRAGE,FULL,1.0,24.0,Time counts in full (no applicable exception)
+2026-01-04 08:00:00,2026-01-04 10:00:00,2.0,POST_DISCHARGE,Completion to hoses disconnected,JOINT,Baseline,DEMURRAGE,FULL,1.0,2.0,Time counts in full (no applicable exception)

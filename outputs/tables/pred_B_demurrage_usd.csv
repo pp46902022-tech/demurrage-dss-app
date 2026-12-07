@@ -1,0 +1,6 @@
+model,target,MAE,RMSE,R2
+Baseline (train mean),demurrage_validated_usd,37224.497,55223.78,-0.004
+Linear regression,demurrage_validated_usd,9176.081,12749.462,0.946
+Decision tree (depth 3),demurrage_validated_usd,13381.55,23113.678,0.824
+Random forest,demurrage_validated_usd,11721.018,23421.02,0.819
+Gradient boosting,demurrage_validated_usd,10126.205,16450.344,0.911

@@ -1,0 +1,756 @@
+{
+ "label": "SYNTHETIC - ILLUSTRATIVE ONLY - NOT REFINERY DATA",
+ "examples": {
+  "A": {
+   "voyage_id": "EX-A (Normal, FOB/CP)",
+   "layer": "CHARTER_PARTY",
+   "nor_valid": "2025-11-03 06:00:00",
+   "laytime_commenced": "2025-11-03 10:00:00",
+   "laytime_ended": "2025-11-04 13:00:00",
+   "laytime_allowed_h": 40.0,
+   "laytime_used_h": 27.0,
+   "time_excluded_h": 0.0,
+   "half_rate_reduction_h": 0.0,
+   "gross_elapsed_h": 27.0,
+   "demurrage_start": null,
+   "demurrage_h_before_warranty": 0.0,
+   "pumping_excess_h": 0.0,
+   "warranty_deduction_h": 0.0,
+   "demurrage_h": 0.0,
+   "overrun_h": 0.0,
+   "demurrage_usd": 0.0,
+   "despatch_usd": 0.0,
+   "time_barred": false,
+   "claimed_usd": null,
+   "claim_variance_usd": null,
+   "flags": ""
+  },
+  "B": {
+   "voyage_id": "EX-B (Congestion, CFR/Sale)",
+   "layer": "SALE_CONTRACT",
+   "nor_valid": "2026-01-01 08:00:00",
+   "laytime_commenced": "2026-01-01 14:00:00",
+   "laytime_ended": "2026-01-04 10:00:00",
+   "laytime_allowed_h": 36.0,
+   "laytime_used_h": 36.0,
+   "time_excluded_h": 0.0,
+   "half_rate_reduction_h": 0.0,
+   "gross_elapsed_h": 68.0,
+   "demurrage_start": "2026-01-03 02:00:00",
+   "demurrage_h_before_warranty": 32.0,
+   "pumping_excess_h": 0.0,
+   "warranty_deduction_h": 0.0,
+   "demurrage_h": 32.0,
+   "overrun_h": 32.0,
+   "demurrage_usd": 60000.0,
+   "despatch_usd": 0.0,
+   "time_barred": false,
+   "claimed_usd": 60000.0,
+   "claim_variance_usd": 0.0,
+   "flags": "AMBIGUITY: shifting occurred while on demurrage - counted in full ('once on demurrage, always on demurrage'); owners/charterers may argue cl.7 exclusion extends to demurrage. REVIEW."
+  },
+  "C": {
+   "voyage_id": "EX-C (Ullage + interruptions, FOB/CP)",
+   "layer": "CHARTER_PARTY",
+   "nor_valid": "2025-07-15 06:00:00",
+   "laytime_commenced": "2025-07-15 12:00:00",
+   "laytime_ended": "2025-07-17 19:30:00",
+   "laytime_allowed_h": 36.0,
+   "laytime_used_h": 36.0,
+   "time_excluded_h": 4.5,
+   "half_rate_reduction_h": 3.5,
+   "gross_elapsed_h": 55.5,
+   "demurrage_start": "2025-07-17 06:30:00",
+   "demurrage_h_before_warranty": 11.5,
+   "pumping_excess_h": 2.0,
+   "warranty_deduction_h": 0.0,
+   "demurrage_h": 11.5,
+   "overrun_h": 11.5,
+   "demurrage_usd": 23000.0,
+   "despatch_usd": 0.0,
+   "time_barred": false,
+   "claimed_usd": 35000.0,
+   "claim_variance_usd": 12000.0,
+   "flags": "NOR tendered 14-Jul 20:00 outside contractual window 06:00-18:00; deemed tendered 15-Jul 06:00. | Pumping time exceeded warranty by 2.0 h but shore restriction recorded - no warranty deduction (vessel excused). | DATA: manifold pressure logs not available - cannot test whether vessel would have failed warranty anyway."
+  }
+ },
+ "kpis": {
+  "Voyages (3 FYs)": 150.0,
+  "Annual demurrage (USD, avg)": 1619098.97,
+  "Annual demurrage (INR crore, avg)": 14.25,
+  "Average demurrage per voyage (USD)": 32381.98,
+  "% voyages exceeding laytime": 68.0,
+  "Average laytime utilisation (%)": 140.21,
+  "Average anchorage wait (h)": 23.19,
+  "Average discharge duration (h)": 33.01,
+  "Average discharge rate (t/h)": 3331.09,
+  "Demurrage per tonne (INR/t)": 26.28,
+  "Average turnaround (h)": 61.19,
+  "Claimed minus validated (USD, 3 FYs)": 209180.45,
+  "Claims outside time bar (count)": 14.0,
+  "Voyages with ambiguity flags (%)": 20.67
+ },
+ "pareto": [
+  {
+   "group": "Port congestion",
+   "dem_usd_prop": 657188.447,
+   "dem_usd_chrono": 212883.251,
+   "countable_h": 414.827,
+   "gross_h": 414.827,
+   "share_prop_%": 40.59,
+   "cum_%": 40.59,
+   "dem_inr_cr_prop": 5.783
+  },
+  {
+   "group": "Slow receipt (shore)",
+   "dem_usd_prop": 336164.861,
+   "dem_usd_chrono": 312427.093,
+   "countable_h": 289.939,
+   "gross_h": 289.939,
+   "share_prop_%": 20.762,
+   "cum_%": 61.352,
+   "dem_inr_cr_prop": 2.958
+  },
+  {
+   "group": "Tank ullage",
+   "dem_usd_prop": 281296.883,
+   "dem_usd_chrono": 77319.707,
+   "countable_h": 197.275,
+   "gross_h": 197.275,
+   "share_prop_%": 17.374,
+   "cum_%": 78.726,
+   "dem_inr_cr_prop": 2.475
+  },
+  {
+   "group": "Pump/line/tank readiness",
+   "dem_usd_prop": 145775.274,
+   "dem_usd_chrono": 112205.155,
+   "countable_h": 152.542,
+   "gross_h": 165.111,
+   "share_prop_%": 9.003,
+   "cum_%": 87.729,
+   "dem_inr_cr_prop": 1.283
+  },
+  {
+   "group": "Weather",
+   "dem_usd_prop": 140336.744,
+   "dem_usd_chrono": 38347.863,
+   "countable_h": 114.764,
+   "gross_h": 135.367,
+   "share_prop_%": 8.668,
+   "cum_%": 96.397,
+   "dem_inr_cr_prop": 1.235
+  },
+  {
+   "group": "Shifting (contractual)",
+   "dem_usd_prop": 28737.563,
+   "dem_usd_chrono": 32865.766,
+   "countable_h": 16.754,
+   "gross_h": 97.061,
+   "share_prop_%": 1.775,
+   "cum_%": 98.172,
+   "dem_inr_cr_prop": 0.253
+  },
+  {
+   "group": "Customs & documentation",
+   "dem_usd_prop": 18275.693,
+   "dem_usd_chrono": 5218.655,
+   "countable_h": 16.275,
+   "gross_h": 16.275,
+   "share_prop_%": 1.129,
+   "cum_%": 99.301,
+   "dem_inr_cr_prop": 0.161
+  },
+  {
+   "group": "Structural (laytime < normal ops)",
+   "dem_usd_prop": 11323.558,
+   "dem_usd_chrono": 827831.532,
+   "countable_h": 0.0,
+   "gross_h": 0.0,
+   "share_prop_%": 0.699,
+   "cum_%": 100.0,
+   "dem_inr_cr_prop": 0.1
+  },
+  {
+   "group": "Vessel-related",
+   "dem_usd_prop": 0.0,
+   "dem_usd_chrono": 0.0,
+   "countable_h": 0.0,
+   "gross_h": 6.469,
+   "share_prop_%": 0.0,
+   "cum_%": 100.0,
+   "dem_inr_cr_prop": 0.0
+  }
+ ],
+ "controllability": [
+  {
+   "controllability": "Baseline",
+   "dem_usd_prop": 0.0,
+   "countable_h": 1397.172,
+   "share_%": 0.0
+  },
+  {
+   "controllability": "Contractual",
+   "dem_usd_prop": 28737.563,
+   "countable_h": 16.754,
+   "share_%": 1.775
+  },
+  {
+   "controllability": "Controlled",
+   "dem_usd_prop": 763237.018,
+   "countable_h": 639.756,
+   "share_%": 47.14
+  },
+  {
+   "controllability": "External",
+   "dem_usd_prop": 140336.744,
+   "countable_h": 114.764,
+   "share_%": 8.668
+  },
+  {
+   "controllability": "Influenced",
+   "dem_usd_prop": 675464.139,
+   "countable_h": 431.101,
+   "share_%": 41.719
+  },
+  {
+   "controllability": "Structural",
+   "dem_usd_prop": 11323.558,
+   "countable_h": 0.0,
+   "share_%": 0.699
+  },
+  {
+   "controllability": "Vessel",
+   "dem_usd_prop": 0.0,
+   "countable_h": 0.0,
+   "share_%": 0.0
+  }
+ ],
+ "CCH_mean_h_per_voyage": 12.795125333333333,
+ "stats": {
+  "monsoon": {
+   "median_monsoon": 16571.425,
+   "median_other": 20562.845,
+   "p_value": 0.3215129170101756
+  },
+  "fob_cfr": {
+   "median_fob": 16571.425,
+   "median_cfr": 19333.235,
+   "p_value": 0.46289488141621293
+  },
+  "ullage_chi2_p": 0.04753675015320244,
+  "ols_r2": 0.9495569266626269
+ },
+ "predictive": {
+  "A_overrun": [
+   {
+    "model": "Baseline (train rate by purchase basis)",
+    "ROC_AUC": 0.533,
+    "Brier": 0.253,
+    "Precision": 0.6,
+    "Recall": 1.0,
+    "F1": 0.75
+   },
+   {
+    "model": "Logistic regression",
+    "ROC_AUC": 0.73,
+    "Brier": 0.203,
+    "Precision": 0.667,
+    "Recall": 0.667,
+    "F1": 0.667
+   },
+   {
+    "model": "Decision tree (depth 3)",
+    "ROC_AUC": 0.682,
+    "Brier": 0.241,
+    "Precision": 0.75,
+    "Recall": 0.8,
+    "F1": 0.774
+   },
+   {
+    "model": "Random forest",
+    "ROC_AUC": 0.753,
+    "Brier": 0.2,
+    "Precision": 0.658,
+    "Recall": 0.833,
+    "F1": 0.735
+   },
+   {
+    "model": "Gradient boosting",
+    "ROC_AUC": 0.652,
+    "Brier": 0.255,
+    "Precision": 0.688,
+    "Recall": 0.733,
+    "F1": 0.71
+   }
+  ],
+  "B_overrun": [
+   {
+    "model": "Baseline (train rate by purchase basis)",
+    "ROC_AUC": 0.533,
+    "Brier": 0.253,
+    "Precision": 0.6,
+    "Recall": 1.0,
+    "F1": 0.75
+   },
+   {
+    "model": "Logistic regression",
+    "ROC_AUC": 0.958,
+    "Brier": 0.098,
+    "Precision": 0.875,
+    "Recall": 0.933,
+    "F1": 0.903
+   },
+   {
+    "model": "Decision tree (depth 3)",
+    "ROC_AUC": 0.86,
+    "Brier": 0.13,
+    "Precision": 0.867,
+    "Recall": 0.867,
+    "F1": 0.867
+   },
+   {
+    "model": "Random forest",
+    "ROC_AUC": 0.953,
+    "Brier": 0.084,
+    "Precision": 0.875,
+    "Recall": 0.933,
+    "F1": 0.903
+   },
+   {
+    "model": "Gradient boosting",
+    "ROC_AUC": 0.93,
+    "Brier": 0.121,
+    "Precision": 0.839,
+    "Recall": 0.867,
+    "F1": 0.852
+   }
+  ],
+  "A_wait": [
+   {
+    "model": "Baseline (train mean)",
+    "target": "anchorage_wait_h",
+    "MAE": 17.97,
+    "RMSE": 25.971,
+    "R2": -0.008
+   },
+   {
+    "model": "Linear regression",
+    "target": "anchorage_wait_h",
+    "MAE": 18.517,
+    "RMSE": 26.705,
+    "R2": -0.066
+   },
+   {
+    "model": "Decision tree (depth 3)",
+    "target": "anchorage_wait_h",
+    "MAE": 21.66,
+    "RMSE": 35.954,
+    "R2": -0.932
+   },
+   {
+    "model": "Random forest",
+    "target": "anchorage_wait_h",
+    "MAE": 17.405,
+    "RMSE": 23.803,
+    "R2": 0.153
+   },
+   {
+    "model": "Gradient boosting",
+    "target": "anchorage_wait_h",
+    "MAE": 20.796,
+    "RMSE": 29.974,
+    "R2": -0.343
+   }
+  ],
+  "A_discharge": [
+   {
+    "model": "Baseline (train mean)",
+    "target": "discharge_duration_h",
+    "MAE": 6.873,
+    "RMSE": 8.735,
+    "R2": -0.0
+   },
+   {
+    "model": "Linear regression",
+    "target": "discharge_duration_h",
+    "MAE": 4.181,
+    "RMSE": 5.841,
+    "R2": 0.553
+   },
+   {
+    "model": "Decision tree (depth 3)",
+    "target": "discharge_duration_h",
+    "MAE": 4.95,
+    "RMSE": 6.691,
+    "R2": 0.413
+   },
+   {
+    "model": "Random forest",
+    "target": "discharge_duration_h",
+    "MAE": 4.493,
+    "RMSE": 6.113,
+    "R2": 0.51
+   },
+   {
+    "model": "Gradient boosting",
+    "target": "discharge_duration_h",
+    "MAE": 4.671,
+    "RMSE": 6.345,
+    "R2": 0.472
+   }
+  ],
+  "A_demurrage_usd": [
+   {
+    "model": "Baseline (train mean)",
+    "target": "demurrage_validated_usd",
+    "MAE": 37224.497,
+    "RMSE": 55223.78,
+    "R2": -0.004
+   },
+   {
+    "model": "Linear regression",
+    "target": "demurrage_validated_usd",
+    "MAE": 34586.164,
+    "RMSE": 51844.719,
+    "R2": 0.115
+   },
+   {
+    "model": "Decision tree (depth 3)",
+    "target": "demurrage_validated_usd",
+    "MAE": 45406.728,
+    "RMSE": 71123.729,
+    "R2": -0.666
+   },
+   {
+    "model": "Random forest",
+    "target": "demurrage_validated_usd",
+    "MAE": 32708.186,
+    "RMSE": 49517.286,
+    "R2": 0.193
+   },
+   {
+    "model": "Gradient boosting",
+    "target": "demurrage_validated_usd",
+    "MAE": 40018.441,
+    "RMSE": 61542.443,
+    "R2": -0.247
+   }
+  ],
+  "B_demurrage_usd": [
+   {
+    "model": "Baseline (train mean)",
+    "target": "demurrage_validated_usd",
+    "MAE": 37224.497,
+    "RMSE": 55223.78,
+    "R2": -0.004
+   },
+   {
+    "model": "Linear regression",
+    "target": "demurrage_validated_usd",
+    "MAE": 9176.081,
+    "RMSE": 12749.462,
+    "R2": 0.946
+   },
+   {
+    "model": "Decision tree (depth 3)",
+    "target": "demurrage_validated_usd",
+    "MAE": 13381.55,
+    "RMSE": 23113.678,
+    "R2": 0.824
+   },
+   {
+    "model": "Random forest",
+    "target": "demurrage_validated_usd",
+    "MAE": 11721.018,
+    "RMSE": 23421.02,
+    "R2": 0.819
+   },
+   {
+    "model": "Gradient boosting",
+    "target": "demurrage_validated_usd",
+    "MAE": 10126.205,
+    "RMSE": 16450.344,
+    "R2": 0.911
+   }
+  ]
+ },
+ "scenarios": [
+  {
+   "scenario": "S1 Baseline",
+   "P(demurrage)": 0.7115,
+   "turnaround_h": 62.0748,
+   "countable_h": 51.729,
+   "demurrage_h": 16.0385,
+   "E[demurrage] USD/voyage": 31736.7063,
+   "P90 demurrage USD": 84434.396,
+   "gross_time_saved_h": 0.0,
+   "countable_time_saved_h": 0.0,
+   "demurrage_h_saved": 0.0,
+   "avoided USD/voyage": 0.0,
+   "annual avoided INR cr": 0.0,
+   "annual opex INR cr": 0.0,
+   "capex INR cr": 0.0,
+   "annual net benefit INR cr": 0.0,
+   "conversion: countable/gross": NaN,
+   "conversion: dem_h/gross": NaN
+  },
+  {
+   "scenario": "S2 Ullage readiness",
+   "P(demurrage)": 0.644,
+   "turnaround_h": 57.9106,
+   "countable_h": 48.0728,
+   "demurrage_h": 12.8816,
+   "E[demurrage] USD/voyage": 25581.1848,
+   "P90 demurrage USD": 71213.598,
+   "gross_time_saved_h": 4.1642,
+   "countable_time_saved_h": 3.6562,
+   "demurrage_h_saved": 3.1568,
+   "avoided USD/voyage": 6155.5215,
+   "annual avoided INR cr": 2.7084,
+   "annual opex INR cr": 1.75,
+   "capex INR cr": 0.0,
+   "annual net benefit INR cr": 0.9584,
+   "conversion: countable/gross": 0.878,
+   "conversion: dem_h/gross": 0.7581
+  },
+  {
+   "scenario": "S3 Shore receiving capacity",
+   "P(demurrage)": 0.583,
+   "turnaround_h": 57.2873,
+   "countable_h": 46.8874,
+   "demurrage_h": 12.4047,
+   "E[demurrage] USD/voyage": 24295.5318,
+   "P90 demurrage USD": 71928.595,
+   "gross_time_saved_h": 4.7875,
+   "countable_time_saved_h": 4.8416,
+   "demurrage_h_saved": 3.6338,
+   "avoided USD/voyage": 7441.1745,
+   "annual avoided INR cr": 3.2741,
+   "annual opex INR cr": 0.9,
+   "capex INR cr": 3.0,
+   "annual net benefit INR cr": 2.3741,
+   "conversion: countable/gross": 1.0113,
+   "conversion: dem_h/gross": 0.759
+  },
+  {
+   "scenario": "S4 Arrival & berth coordination",
+   "P(demurrage)": 0.677,
+   "turnaround_h": 58.2127,
+   "countable_h": 47.9574,
+   "demurrage_h": 12.4674,
+   "E[demurrage] USD/voyage": 24827.3264,
+   "P90 demurrage USD": 67597.243,
+   "gross_time_saved_h": 3.8621,
+   "countable_time_saved_h": 3.7716,
+   "demurrage_h_saved": 3.5711,
+   "avoided USD/voyage": 6909.3799,
+   "annual avoided INR cr": 3.0401,
+   "annual opex INR cr": 0.6,
+   "capex INR cr": 0.0,
+   "annual net benefit INR cr": 2.4401,
+   "conversion: countable/gross": 0.9766,
+   "conversion: dem_h/gross": 0.9246
+  },
+  {
+   "scenario": "S5 Integrated",
+   "P(demurrage)": 0.4425,
+   "turnaround_h": 49.4128,
+   "countable_h": 39.7334,
+   "demurrage_h": 6.3888,
+   "E[demurrage] USD/voyage": 12605.105,
+   "P90 demurrage USD": 40422.818,
+   "gross_time_saved_h": 12.662,
+   "countable_time_saved_h": 11.9956,
+   "demurrage_h_saved": 9.6497,
+   "avoided USD/voyage": 19131.6013,
+   "annual avoided INR cr": 8.4179,
+   "annual opex INR cr": 3.25,
+   "capex INR cr": 3.0,
+   "annual net benefit INR cr": 5.1679,
+   "conversion: countable/gross": 0.9474,
+   "conversion: dem_h/gross": 0.7621
+  }
+ ],
+ "milp": {
+  "status": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+  "objective_inr": 29854447.7564,
+  "do_nothing_inr": 38621920.986,
+  "do_everything_unconstrained_infeasible_inr": 29671224.3768,
+  "net_saving_vs_nothing_inr": 8767473.229600001,
+  "choices": {
+   "Ullage prep": 3,
+   "Ullage prep + Shore boost": 3,
+   "Shore boost": 3,
+   "None": 3
+  }
+ },
+ "decision_example": {
+  "plan": {
+   "voyage": "PRG-01",
+   "cls": "Aframax",
+   "cargo": 80300.0,
+   "layer": "CHARTER_PARTY",
+   "laytime": 33.9,
+   "ullage_tight": true
+  },
+  "table": [
+   {
+    "option": "None",
+    "feasible": true,
+    "note": "Feasible",
+    "p_demurrage": 0.78,
+    "e_dem_usd": 37830.106,
+    "gross_h_saved": 0.0,
+    "countable_h_saved": 0.0,
+    "avoided_inr": 0.0,
+    "cost_inr": 0,
+    "net_inr": 0.0,
+    "recommended": false
+   },
+   {
+    "option": "Ullage prep",
+    "feasible": true,
+    "note": "Feasible",
+    "p_demurrage": 0.578,
+    "e_dem_usd": 25987.154,
+    "gross_h_saved": 8.491,
+    "countable_h_saved": 7.944,
+    "avoided_inr": 1042179.726,
+    "cost_inr": 350000,
+    "net_inr": 692179.726,
+    "recommended": false
+   },
+   {
+    "option": "Shore boost",
+    "feasible": true,
+    "note": "Feasible",
+    "p_demurrage": 0.733,
+    "e_dem_usd": 34947.246,
+    "gross_h_saved": 2.143,
+    "countable_h_saved": 2.046,
+    "avoided_inr": 253691.648,
+    "cost_inr": 150000,
+    "net_inr": 103691.648,
+    "recommended": false
+   },
+   {
+    "option": "Ullage prep + Shore boost",
+    "feasible": true,
+    "note": "Feasible",
+    "p_demurrage": 0.52,
+    "e_dem_usd": 24062.026,
+    "gross_h_saved": 10.339,
+    "countable_h_saved": 9.68,
+    "avoided_inr": 1211591.055,
+    "cost_inr": 500000,
+    "net_inr": 711591.055,
+    "recommended": true
+   }
+  ]
+ },
+ "claim_validation": {
+  "overclaim_inr_pa": 6135959.866666666,
+  "timebar_inr_pa": 8058321.040000002,
+  "overclaim_pct_of_claims": 4.1287157750173
+ },
+ "business_case": [
+  {
+   "Case": "Conservative",
+   "Voyages/yr": 40,
+   "Prevention savings (INR cr/yr)": 3.367,
+   "Claim-validation savings (INR cr/yr)": 0.245,
+   "Gross savings (INR cr/yr)": 3.613,
+   "Additional opex (INR cr/yr)": 3.965,
+   "Net annual benefit (INR cr)": -0.352,
+   "Capex (INR cr)": 5.46,
+   "Simple ROI (net/capex, %)": -6.454,
+   "Payback (years)": Infinity,
+   "NPV 5y @10% (INR cr)": -6.796
+  },
+  {
+   "Case": "Base",
+   "Voyages/yr": 50,
+   "Prevention savings (INR cr/yr)": 8.418,
+   "Claim-validation savings (INR cr/yr)": 0.832,
+   "Gross savings (INR cr/yr)": 9.25,
+   "Additional opex (INR cr/yr)": 3.55,
+   "Net annual benefit (INR cr)": 5.7,
+   "Capex (INR cr)": 4.2,
+   "Simple ROI (net/capex, %)": 135.722,
+   "Payback (years)": 0.737,
+   "NPV 5y @10% (INR cr)": 17.409
+  },
+  {
+   "Case": "Optimistic",
+   "Voyages/yr": 60,
+   "Prevention savings (INR cr/yr)": 10.101,
+   "Claim-validation savings (INR cr/yr)": 1.399,
+   "Gross savings (INR cr/yr)": 11.501,
+   "Additional opex (INR cr/yr)": 3.24,
+   "Net annual benefit (INR cr)": 8.261,
+   "Capex (INR cr)": 3.36,
+   "Simple ROI (net/capex, %)": 245.862,
+   "Payback (years)": 0.407,
+   "NPV 5y @10% (INR cr)": 27.956
+  }
+ ],
+ "tornado": [
+  {
+   "driver": "Demurrage rate \u00b130%",
+   "low_case": 2.389,
+   "high_case": 7.222,
+   "base": 4.805,
+   "swing": 4.833
+  },
+  {
+   "driver": "Baseline ullage shortfall \u00b150%",
+   "low_case": 2.989,
+   "high_case": 6.831,
+   "base": 4.805,
+   "swing": 3.842
+  },
+  {
+   "driver": "Cargo size \u00b115%",
+   "low_case": 3.305,
+   "high_case": 6.231,
+   "base": 4.805,
+   "swing": 2.926
+  },
+  {
+   "driver": "Shore discharge rate \u00b115%",
+   "low_case": 3.622,
+   "high_case": 6.353,
+   "base": 4.805,
+   "swing": 2.73
+  },
+  {
+   "driver": "Laytime allowed \u00b16 h",
+   "low_case": 3.319,
+   "high_case": 6.03,
+   "base": 4.805,
+   "swing": 2.711
+  },
+  {
+   "driver": "Annual voyages \u00b120%",
+   "low_case": 3.694,
+   "high_case": 5.916,
+   "base": 4.805,
+   "swing": 2.222
+  },
+  {
+   "driver": "Port waiting time \u00b130%",
+   "low_case": 3.688,
+   "high_case": 5.858,
+   "base": 4.805,
+   "swing": 2.169
+  },
+  {
+   "driver": "Intervention costs \u00b130%",
+   "low_case": 3.83,
+   "high_case": 5.78,
+   "base": 4.805,
+   "swing": 1.95
+  }
+ ]
+}

@@ -1,0 +1,85 @@
+LAYTIME STATEMENT - EX-A (Normal, FOB/CP)  [CHARTER_PARTY]
+Valid NOR            : 03-Nov-2025 06:00
+Laytime commenced    : 03-Nov-2025 10:00
+Hoses disconnected   : 04-Nov-2025 13:00
+Gross elapsed        :    27.00 h
+  less excluded time :     0.00 h
+  less half-rate red.:     0.00 h
+Laytime allowed      :    40.00 h
+Laytime used         :    27.00 h
+Demurrage (pre-warr.):     0.00 h
+Warranty deduction   :     0.00 h
+Time on demurrage    :     0.00 h
+DEMURRAGE PAYABLE    : USD 0.00
+
+                start                 end  hours             cause                          description   side controllability    phase treatment  weight  counted_h
+0 2025-11-03 10:00:00 2025-11-03 13:00:00    3.0        BERTH_PREP  Hose connection, sampling, ullaging  JOINT        Baseline  LAYTIME      FULL     1.0        3.0
+1 2025-11-03 13:00:00 2025-11-03 23:00:00   10.0  DISCHARGE_NORMAL        Pumping at unconstrained rate  JOINT        Baseline  LAYTIME      FULL     1.0       10.0
+2 2025-11-03 23:00:00 2025-11-04 00:00:00    1.0   TANK_CHANGEOVER   Stoppage for shore tank changeover  SHORE      Controlled  LAYTIME      FULL     1.0        1.0
+3 2025-11-04 00:00:00 2025-11-04 11:00:00   11.0  DISCHARGE_NORMAL        Pumping at unconstrained rate  JOINT        Baseline  LAYTIME      FULL     1.0       11.0
+4 2025-11-04 11:00:00 2025-11-04 13:00:00    2.0    POST_DISCHARGE     Completion to hoses disconnected  JOINT        Baseline  LAYTIME      FULL     1.0        2.0
+
+==============================================================================================================
+LAYTIME STATEMENT - EX-B (Congestion, CFR/Sale)  [SALE_CONTRACT]
+Valid NOR            : 01-Jan-2026 08:00
+Laytime commenced    : 01-Jan-2026 14:00
+Hoses disconnected   : 04-Jan-2026 10:00
+Gross elapsed        :    68.00 h
+  less excluded time :     0.00 h
+  less half-rate red.:     0.00 h
+Laytime allowed      :    36.00 h
+Laytime used         :    36.00 h
+Demurrage (pre-warr.):    32.00 h
+Warranty deduction   :     0.00 h
+Time on demurrage    :    32.00 h
+DEMURRAGE PAYABLE    : USD 60,000.00
+Claimed              : USD 60,000.00  (variance USD 0.00)
+FLAGS:
+  - AMBIGUITY: shifting occurred while on demurrage - counted in full ('once on demurrage, always on demurrage'); owners/charterers may argue cl.7 exclusion extends to demurrage. REVIEW.
+
+                start                 end  hours                   cause                          description      side controllability      phase            treatment  weight  counted_h
+0 2026-01-01 14:00:00 2026-01-03 02:00:00   36.0         PORT_CONGESTION     Berth occupied by another vessel      PORT      Influenced    LAYTIME                 FULL     1.0       36.0
+1 2026-01-03 02:00:00 2026-01-03 05:00:00    3.0  SHIFTING_ANCH_TO_BERTH     Shifting from anchorage to berth  CONTRACT     Contractual  DEMURRAGE  FULL (on demurrage)     1.0        3.0
+2 2026-01-03 05:00:00 2026-01-03 08:00:00    3.0              BERTH_PREP  Hose connection, sampling, ullaging     JOINT        Baseline  DEMURRAGE                 FULL     1.0        3.0
+3 2026-01-03 08:00:00 2026-01-04 08:00:00   24.0        DISCHARGE_NORMAL        Pumping at unconstrained rate     JOINT        Baseline  DEMURRAGE                 FULL     1.0       24.0
+4 2026-01-04 08:00:00 2026-01-04 10:00:00    2.0          POST_DISCHARGE     Completion to hoses disconnected     JOINT        Baseline  DEMURRAGE                 FULL     1.0        2.0
+
+==============================================================================================================
+LAYTIME STATEMENT - EX-C (Ullage + interruptions, FOB/CP)  [CHARTER_PARTY]
+Valid NOR            : 15-Jul-2025 06:00
+Laytime commenced    : 15-Jul-2025 12:00
+Hoses disconnected   : 17-Jul-2025 19:30
+Gross elapsed        :    55.50 h
+  less excluded time :     4.50 h
+  less half-rate red.:     3.50 h
+Laytime allowed      :    36.00 h
+Laytime used         :    36.00 h
+Demurrage (pre-warr.):    11.50 h
+Warranty deduction   :     0.00 h
+Time on demurrage    :    11.50 h
+DEMURRAGE PAYABLE    : USD 23,000.00
+Claimed              : USD 35,000.00  (variance USD 12,000.00)
+FLAGS:
+  - NOR tendered 14-Jul 20:00 outside contractual window 06:00-18:00; deemed tendered 15-Jul 06:00.
+  - Pumping time exceeded warranty by 2.0 h but shore restriction recorded - no warranty deduction (vessel excused).
+  - DATA: manifold pressure logs not available - cannot test whether vessel would have failed warranty anyway.
+
+                 start                 end  hours                   cause                                                description      side controllability      phase treatment  weight  counted_h
+0  2025-07-15 12:00:00 2025-07-15 22:00:00   10.0        ULLAGE_NOT_READY           Refinery unable to receive - insufficient ullage     SHORE      Controlled    LAYTIME      FULL     1.0       10.0
+1  2025-07-15 22:00:00 2025-07-16 00:30:00    2.5  SHIFTING_ANCH_TO_BERTH                           Shifting from anchorage to berth  CONTRACT     Contractual    LAYTIME  EXCLUDED     0.0        0.0
+2  2025-07-16 00:30:00 2025-07-16 03:30:00    3.0              BERTH_PREP                        Hose connection, sampling, ullaging     JOINT        Baseline    LAYTIME      FULL     1.0        3.0
+3  2025-07-16 03:30:00 2025-07-16 09:00:00    5.5        DISCHARGE_NORMAL                              Pumping at unconstrained rate     JOINT        Baseline    LAYTIME      FULL     1.0        5.5
+4  2025-07-16 09:00:00 2025-07-16 10:30:00    1.5         TANK_CHANGEOVER                         Stoppage for shore tank changeover     SHORE      Controlled    LAYTIME      FULL     1.0        1.5
+5  2025-07-16 10:30:00 2025-07-16 14:00:00    3.5        DISCHARGE_NORMAL                              Pumping at unconstrained rate     JOINT        Baseline    LAYTIME      FULL     1.0        3.5
+6  2025-07-16 14:00:00 2025-07-16 18:00:00    4.0         SHORE_BREAKDOWN                        Shore pump/line/equipment breakdown     SHORE      Controlled    LAYTIME      HALF     0.5        2.0
+7  2025-07-16 18:00:00 2025-07-16 22:00:00    4.0        DISCHARGE_NORMAL                              Pumping at unconstrained rate     JOINT        Baseline    LAYTIME      FULL     1.0        4.0
+8  2025-07-16 22:00:00 2025-07-17 00:00:00    2.0             VESSEL_PUMP                                      Vessel pump breakdown    VESSEL          Vessel    LAYTIME  EXCLUDED     0.0        0.0
+9  2025-07-17 00:00:00 2025-07-17 04:00:00    4.0        DISCHARGE_NORMAL                              Pumping at unconstrained rate     JOINT        Baseline    LAYTIME      FULL     1.0        4.0
+10 2025-07-17 04:00:00 2025-07-17 05:30:00    1.5         TANK_CHANGEOVER                         Stoppage for shore tank changeover     SHORE      Controlled    LAYTIME      FULL     1.0        1.5
+11 2025-07-17 05:30:00 2025-07-17 06:30:00    1.0        DISCHARGE_NORMAL                              Pumping at unconstrained rate     JOINT        Baseline    LAYTIME      FULL     1.0        1.0
+12 2025-07-17 06:30:00 2025-07-17 09:00:00    2.5        DISCHARGE_NORMAL                              Pumping at unconstrained rate     JOINT        Baseline  DEMURRAGE      FULL     1.0        2.5
+13 2025-07-17 09:00:00 2025-07-17 12:00:00    3.0           WEATHER_STORM                                  Discharge stopped - storm  EXTERNAL        External  DEMURRAGE      HALF     0.5        1.5
+14 2025-07-17 12:00:00 2025-07-17 17:30:00    5.5      SLOW_RECEIPT_SHORE  Extra pumping time - shore receiving limit / backpressure     SHORE      Controlled  DEMURRAGE      FULL     1.0        5.5
+15 2025-07-17 17:30:00 2025-07-17 19:30:00    2.0          POST_DISCHARGE                           Completion to hoses disconnected     JOINT        Baseline  DEMURRAGE      FULL     1.0        2.0
+
+==============================================================================================================

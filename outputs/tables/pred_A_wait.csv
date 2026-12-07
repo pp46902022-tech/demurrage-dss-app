@@ -1,0 +1,6 @@
+model,target,MAE,RMSE,R2
+Baseline (train mean),anchorage_wait_h,17.97,25.971,-0.008
+Linear regression,anchorage_wait_h,18.517,26.705,-0.066
+Decision tree (depth 3),anchorage_wait_h,21.66,35.954,-0.932
+Random forest,anchorage_wait_h,17.405,23.803,0.153
+Gradient boosting,anchorage_wait_h,20.796,29.974,-0.343
