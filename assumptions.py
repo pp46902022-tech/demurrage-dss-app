@@ -79,6 +79,8 @@ class OpsParams:
     prep_reduction_h: float = 0.0                # hose/line-up prep shortened (tank switched pre-arrival)
     # --- Historical resampling (src/history_resampling.py); None = draw from the odds above ---
     history: object = field(default=None, compare=False, repr=False)
+    # --- Automatic tank readiness (src/tank_readiness.py); None = use p_ullage_not_ready odds ---
+    tank_projection: object = field(default=None, compare=False, repr=False)
 
 
 BASELINE = OpsParams()

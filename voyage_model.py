@@ -107,12 +107,20 @@ def simulate_voyage(plan: VoyagePlan, p: A.OpsParams, rng: np.random.Generator,
         w = float(rng.exponential(p.mean_congestion_wait_h * q * p.congestion_coordination_factor))
         if w > 0.25:
             iv.append(Interval("PORT_CONGESTION", t, t + w * H)); t += w * H
-    p_ull = (min(1.0, p.p_ullage_not_ready * 1.9) if plan.ullage_tight_flag
-             else p.p_ullage_not_ready * 0.5)
-    ullage_short = rng.random() < p_ull
-    if ullage_short:
-        w = max(0.0, _u(rng, p.ullage_wait_h) - p.ullage_ready_advance_h)
+    if getattr(p, "tank_projection", None) is not None:   # wait worked out from the tank plan
+        u_case, u_keep = rng.random(), rng.random()
+        w = p.tank_projection.sample(u_case)
+        if w > 0 and u_keep >= min(1.0, p.p_ullage_not_ready / A.BASELINE.p_ullage_not_ready):
+            w = 0.0                                          # early draw-down lever removed it
+        w = max(0.0, w - p.ullage_ready_advance_h)
         ullage_short = w > 0.25
+    else:
+        p_ull = (min(1.0, p.p_ullage_not_ready * 1.9) if plan.ullage_tight_flag
+                 else p.p_ullage_not_ready * 0.5)
+        ullage_short = rng.random() < p_ull
+        if ullage_short:
+            w = max(0.0, _u(rng, p.ullage_wait_h) - p.ullage_ready_advance_h)
+            ullage_short = w > 0.25
     if ullage_short:
         iv.append(Interval("ULLAGE_NOT_READY", t, t + w * H)); t += w * H
     if rng.random() < p.p_customs_delay:

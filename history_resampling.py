@@ -174,7 +174,10 @@ def simulate(plan, p, rng, R: Resampler):
                 cong *= p.berth_queue_override / max(plan.queue_index, 1e-6)
     if cong > 0.25:
         iv.append(Interval("PORT_CONGESTION", t, t + cong * H)); t += cong * H
-    ull = float(v.wait_ullage_h.iat[i])
+    if getattr(p, "tank_projection", None) is not None:   # tank wait from the tank plan, not history
+        ull = p.tank_projection.sample(u[17])
+    else:
+        ull = float(v.wait_ullage_h.iat[i])
     if ull > 0 and not _keep(p.p_ullage_not_ready, B.p_ullage_not_ready, u[2]):
         ull = 0.0
     ull = max(0.0, ull - p.ullage_ready_advance_h)

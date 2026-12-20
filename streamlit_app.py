@@ -4,9 +4,10 @@ Run locally:   pip install streamlit pandas numpy scipy scikit-learn matplotlib
                streamlit run app/streamlit_app.py
 ALL PARAMETERS ARE SYNTHETIC ASSUMPTIONS - NOT REFINERY DATA.
 """
+import copy
 import os
 import sys
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 import streamlit as st
@@ -23,6 +24,7 @@ from src.discharge_rate import RateInputs, Pipeline, Crude, calculate as rate_ca
 from src.avoidance import voyage_simulator, BERTH_WINDOWS
 from src import ml_inputs as ML
 from src import history_resampling as HR
+from src import tank_readiness as TR
 from dataclasses import replace
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
@@ -33,6 +35,17 @@ def load_models(csv_bytes: bytes = None):
     src = (pd.read_csv(__import__("io").BytesIO(csv_bytes)) if csv_bytes
            else pd.read_csv(os.path.join(DATA_DIR, "synthetic_voyages.csv")))
     return ML.train(src), len(src)
+
+
+@st.cache_data(show_spinner="Running the tank planner in the background...")
+def run_projection(tdf_json: str, pdf_json: str, plan_json: str, horizon: int, grade: str, qty: float,
+                   arrival_day: int, dem_rate: float, vessel: str, replace_id: str, arrival_hour: float):
+    import json
+    tdf = pd.read_json(__import__("io").StringIO(tdf_json))
+    pdf = pd.read_json(__import__("io").StringIO(pdf_json))
+    return TR.project(TR.tanks_from_df(tdf), TR.parcels_from_df(pdf), json.loads(plan_json), horizon,
+                      dict(grade=grade, qty_t=qty, arrival_day=arrival_day, dem_rate_usd_day=dem_rate, vessel=vessel),
+                      replace_id or None, arrival_hour)
 
 
 @st.cache_resource(show_spinner="Loading the past-delay database...")
@@ -58,6 +71,8 @@ with st.sidebar:
     st.header("1 · Voyage input")
     vclass = st.selectbox("Vessel class", ["Aframax", "Suezmax"])
     cargo = st.number_input("Cargo quantity (t)", 50_000, 160_000, 95_000 if vclass == "Aframax" else 135_000, 1_000)
+    crude = st.selectbox("Crude family", ["HS · Heavy sour", "MS · Medium sour", "LS · Light sweet"],
+                         help="Decides which tanks can receive this cargo (no mixing of incompatible crudes).")[:2]
     d = st.date_input("ETA date", datetime(2026, 12, 15))
     tm = st.time_input("ETA time", time(8, 0))
     basis = st.radio("Purchase basis / contract layer", ["FOB", "CFR"], horizontal=True,
@@ -67,8 +82,13 @@ with st.sidebar:
     window = st.checkbox("NOR tender restricted to 06:00-18:00", value=(basis == "FOB"))
     st.subheader("Port & refinery status")
     queue = st.slider("Congestion forecast index (1.0 = normal)", 0.3, 2.5, 1.0, 0.05)
-    ullage_tight = st.checkbox("Planner flags ullage as tight on arrival", False)
-    ullage_ready = st.slider("Probability ullage ready on arrival", 0.0, 1.0, 0.70, 0.05)
+    ready_mode = st.radio("Tank readiness", ["Auto: optimiser's tank plan (recommended)",
+                                             "Auto: rule-of-thumb tank plan", "Manual"],
+                          help="Auto: worked out from tank levels, the crude plan and expected arrivals by running "
+                               "the tank planner in the background (inputs in the Tank ullage optimiser tab). "
+                               "Manual: type a probability instead.")
+    ready_auto = ready_mode.startswith("Auto")
+    ready_manual = None if ready_auto else st.slider("Probability tank space ready on arrival", 0.0, 1.0, 0.70, 0.05)
     vpump = st.number_input("Vessel demonstrated pump rate (t/h)", 2_000, 9_000, int(cargo / 22), 100)
     shore = st.number_input("Shore receiving capacity (t/h)", 2_000, 9_000, 4_000, 100)
     n = st.select_slider("Simulation runs", [300, 600, 1000, 2000], 600)
@@ -91,6 +111,68 @@ with st.sidebar:
         vessel_id = st.text_input("Vessel ID (optional)", "",
                                   help="If this ship has called before, its own past pump breakdowns weigh 5x.")
 
+# ---- shared tank-farm inputs (edited in the Tank ullage optimiser tab, read here first) ----
+dc_ = demo_case()
+TDF0 = pd.DataFrame([dict(id=t.id, cap_t=t.cap_t, heel_t=t.heel_t, inv0_t=t.inv0_t, grade0=t.grade0 or "",
+                          maint_from=min(t.maint_days) if t.maint_days else -1,
+                          maint_to=max(t.maint_days) if t.maint_days else -1) for t in dc_.tanks])
+PDF0 = pd.DataFrame([dict(id=p.id, grade=p.grade, qty_t=p.qty_t, arrival_day=p.arrival_day,
+                          dem_rate_usd_day=p.dem_rate_usd_day, vessel=p.vessel) for p in dc_.parcels])
+ss = st.session_state
+tdf_cur = TR.apply_edits(TDF0, ss.get("tanks"))
+pdf_cur = TR.apply_edits(PDF0, ss.get("parcels"))
+tank_src = "Tank table (typed in the Tank ullage optimiser tab)"
+if ss.get("gauge_file") is not None:
+    try:
+        g = pd.read_csv(ss["gauge_file"])
+        m = dict(zip(g["id"].astype(str), g["inv0_t"].astype(float)))
+        tdf_cur["inv0_t"] = [m.get(str(i), v) for i, v in zip(tdf_cur.id, tdf_cur.inv0_t)]
+        tank_src = f"Gauging snapshot '{ss['gauge_file'].name}'"
+    except Exception:
+        st.sidebar.warning("Tank gauging file could not be read (needs columns id, inv0_t); using the tank table.")
+horizon_cur = int(ss.get("t_horizon", dc_.days))
+pims_df, plan_src = None, "Constant daily rates (Tank ullage optimiser tab)"
+if ss.get("pims_file") is not None:
+    try:
+        pims_df = pd.read_csv(ss["pims_file"]); plan_src = f"Crude plan file '{ss['pims_file'].name}'"
+    except Exception:
+        st.sidebar.warning("Crude plan file could not be read (needs columns day, LS_tpd, MS_tpd, HS_tpd).")
+cdu_plan = TR.plan_from_inputs(horizon_cur, ss.get("t_ls", 4_000), ss.get("t_ms", 8_000), ss.get("t_hs", 4_000), pims_df)
+day0 = ss.get("t_day0", date(2026, 12, 4))
+match_opts = ["Add it as a new arrival"] + [str(x) for x in pdf_cur.id.dropna()]
+ship_match = ss.get("t_ship_match", "P3" if "P3" in match_opts else match_opts[0])
+eta_dt = datetime.combine(d, tm)
+arr_total_h = (eta_dt - datetime.combine(day0, time(0))).total_seconds() / 3600
+arrival_day, arrival_hour = int(arr_total_h // 24), arr_total_h % 24
+proj = None
+if ready_auto:
+    if 0 <= arrival_day < horizon_cur:
+        try:
+            proj = copy.copy(run_projection(tdf_cur.to_json(), pdf_cur.to_json(), __import__("json").dumps(cdu_plan),
+                                            horizon_cur, crude, float(cargo), arrival_day, float(rate),
+                                            f"{vclass} (sidebar ship)",
+                                            "" if ship_match.startswith("Add") else ship_match, arrival_hour))
+            proj.basis = "optimiser" if "optimiser" in ready_mode else "rule"
+        except Exception as e:
+            st.sidebar.warning(f"Tank planner failed ({e}); using manual readiness 0.70.")
+    else:
+        st.sidebar.warning("The ETA falls outside the tank planning horizon (Tank ullage optimiser tab); "
+                           "using manual readiness 0.70.")
+    if proj is None:
+        ready_auto, ready_manual = False, 0.70
+if proj is not None:
+    ullage_tight = proj.waits[proj.basis][1] > 0.25          # "as planned" case needs a wait
+    ullage_ready = 1 - proj.chance_of_wait()
+    other = "rule" if proj.basis == "optimiser" else "optimiser"
+    st.sidebar.caption(f"Auto readiness ({TR.PLANS[proj.basis]}): chance of waiting for tank space "
+                       f"{proj.chance_of_wait():.0%}, expected wait {proj.expected_wait():.0f} h. "
+                       f"With the {TR.PLANS[other].lower()}: {proj.expected_wait(other):.0f} h. "
+                       "Details in the Tank ullage optimiser tab.")
+else:
+    ullage_ready = ready_manual
+    ullage_tight = ready_manual < 0.70
+# raw simulator parameter that gives exactly the chosen chance (simulator scales x1.9 if tight, x0.5 if not)
+raw_p_manual = (1 - ullage_ready) / (1.9 if ullage_tight else 0.5)
 plan = make_plan(vclass, cargo, datetime.combine(d, tm), basis, laytime, rate, window, queue,
                  ullage_tight, vpump)
 models, n_hist = None, 0
@@ -111,20 +193,25 @@ if use_hist:
     except ValueError as e:
         st.sidebar.error(f"{e}. Falling back to fixed assumptions.")
         use_hist = False
-ml_ullage = bool((use_ml and models["ullage_short"].used) or use_hist)
+ml_ullage = bool((use_ml and models["ullage_short"].used) or use_hist or proj is not None)
 ml_shore = bool((use_ml and models["shore_speed"].used) or use_hist)
 if use_hist:
-    st.sidebar.caption("Historical mode: tank space and shore speed come from similar past visits, so the "
-                       "readiness slider and shore capacity box are not used. Congestion index, ullage view, "
-                       "month and cargo choose which past visits count as similar.")
-elif ml_ullage:
+    st.sidebar.caption("Historical mode: shore speed comes from similar past visits, so the shore capacity box "
+                       "is not used. Tank space comes from the tank plan when readiness is Auto, otherwise from "
+                       "similar past visits. Congestion index, month, cargo and tank situation choose which past "
+                       "visits count as similar.")
+elif use_ml and models["ullage_short"].used and proj is None:
     st.sidebar.caption("ML mode: the readiness slider is replaced by the ML prediction for tank space.")
+if proj is not None:   # tank wait comes from the tank plan in every delay mode
+    odds_base = replace(odds_base, tank_projection=proj, p_ullage_not_ready=A.BASELINE.p_ullage_not_ready)
 
-base_p = ops_from_inputs(base=odds_base, ullage_ready_prob=None if ml_ullage else ullage_ready,
+base_p = ops_from_inputs(base=odds_base, ullage_ready_prob=None if ml_ullage else 1 - raw_p_manual,
                          shore_cap_tph=None if ml_shore else shore)
 ODDS_NOTE = ("Delays: **resampled from similar past visits** (see the Prediction method & accuracy tab)" if use_hist
              else "Delays: **ML-predicted odds** for this ship (see the Prediction method & accuracy tab)" if use_ml
              else "Delays: **fixed assumptions** (change in the sidebar)")
+ODDS_NOTE += (f" · Tank readiness: **auto, {TR.PLANS[proj.basis].lower()}**" if proj is not None
+              else f" · Tank readiness: **manual, {ullage_ready:.0%}**")
 
 tab2, tab3, tabA, tab4, tabU, tabR, tab5, tabML = st.tabs(["2 · Risk dashboard", "3 · What-if simulator",
                                   "3b · Demurrage avoidance", "4 · Recommended strategy",
@@ -157,17 +244,24 @@ with tab3:
     st.write("Change refinery-side levers and compare against the current plan.")
     a, b = st.columns(2)
     with a:
-        w_ull = st.slider("Ullage ready probability (after preparation)", 0.0, 1.0, max(ullage_ready, 0.92), 0.01)
+        if proj is not None:
+            w_pct = st.slider("Projected tank-space wait removed by early draw-down (%)", 0, 100, 73, 1)
+            w_raw = A.BASELINE.p_ullage_not_ready * (1 - w_pct / 100)
+            ull_cost = w_pct > 0
+        else:
+            w_ull = st.slider("Probability tank space ready (after preparation)", 0.0, 1.0, max(ullage_ready, 0.92), 0.01)
+            w_raw = (1 - w_ull) / (1.9 if ullage_tight else 0.5)
+            ull_cost = w_ull > ullage_ready + 0.05
         w_boost = st.radio("Shore booster pumps deployed", [0, 1, 2], horizontal=True)
         w_pipe = st.checkbox("Pipeline pre-lined & tanks sequenced (fewer changeovers)")
     with b:
         w_berth = st.checkbox("Berth priority / ETA-readiness coordination")
         w_prep = st.checkbox("Pump/hose crew pre-positioned (faster start)")
         w_delay = st.slider("Additional delay to discharge start (h)", 0.0, 12.0, 0.0, 0.5)
-    new_p = ops_from_inputs(base=odds_base, ullage_ready_prob=w_ull, boosters=w_boost, shore_cap_tph=shore,
+    new_p = ops_from_inputs(base=odds_base, ullage_ready_prob=1 - w_raw, boosters=w_boost, shore_cap_tph=shore,
                             pipeline_ready=w_pipe, berth_priority=w_berth, prep_fast=w_prep,
                             extra_start_delay_h=w_delay)
-    cost = ((INTERVENTION_COST["ullage"] if w_ull > ullage_ready + 0.05 else 0)
+    cost = ((INTERVENTION_COST["ullage"] if ull_cost else 0)
             + w_boost * INTERVENTION_COST["booster_each"] + (INTERVENTION_COST["pipeline"] if w_pipe else 0)
             + (INTERVENTION_COST["prep"] if w_prep else 0))
     st.dataframe(whatif(plan, base_p, new_p, cost, n).round(2), hide_index=True, use_container_width=True)
@@ -272,27 +366,53 @@ with tabA:
 # ------------------------------ TANK ULLAGE OPTIMISER ----------------------------------
 with tabU:
     st.write("Recommend which tanks receive which parcels, and when, given inventory, arrivals, capacities, "
-             "compatibility, the CDU crude schedule and tank maintenance. Compared with a greedy FIFO plan.")
-    dc_ = demo_case()
-    tdf = pd.DataFrame([dict(id=t.id, cap_t=t.cap_t, heel_t=t.heel_t, inv0_t=t.inv0_t, grade0=t.grade0 or "",
-                             maint_from=min(t.maint_days) if t.maint_days else -1,
-                             maint_to=max(t.maint_days) if t.maint_days else -1) for t in dc_.tanks])
-    pdf = pd.DataFrame([dict(id=p.id, grade=p.grade, qty_t=p.qty_t, arrival_day=p.arrival_day,
-                             dem_rate_usd_day=p.dem_rate_usd_day, vessel=p.vessel) for p in dc_.parcels])
-    st.subheader("Tanks"); tdf = st.data_editor(tdf, num_rows="dynamic", use_container_width=True, key="tanks")
-    st.subheader("Expected arrivals"); pdf = st.data_editor(pdf, num_rows="dynamic", use_container_width=True, key="parcels")
-    c1, c2, c3, c4 = st.columns(4)
-    horizon = c1.number_input("Horizon (days)", 7, 45, dc_.days)
-    ls = c2.number_input("CDU plan LS (t/day)", 0, 40_000, 4_000, 500)
-    ms = c3.number_input("CDU plan MS (t/day)", 0, 40_000, 8_000, 500)
-    hs = c4.number_input("CDU plan HS (t/day)", 0, 40_000, 4_000, 500)
+             "compatibility, the CDU crude schedule and tank maintenance. Compared with a greedy FIFO plan. "
+             "The same inputs drive the **automatic tank readiness** for the ship in the sidebar.")
+    c0 = st.columns(3)
+    c0[0].date_input("Tank data as of (day 0)", value=date(2026, 12, 4), key="t_day0",
+                     help="Day 0 of the plan. The sidebar ship's arrival day is counted from here.")
+    c0[1].selectbox("Which listed arrival is the sidebar ship?", match_opts,
+                    index=match_opts.index(ship_match) if ship_match in match_opts else 0, key="t_ship_match",
+                    help="Its tonnes, crude family and penalty rate are taken from the sidebar; its arrival "
+                         "day from the sidebar ETA.")
+    c0[2].number_input("Horizon (days)", 7, 45, dc_.days, key="t_horizon")
+
+    st.subheader("Tanks")
+    st.data_editor(TDF0, num_rows="dynamic", use_container_width=True, key="tanks")
+    st.file_uploader("Tank gauging snapshot (optional CSV: id, inv0_t) - overrides the stock column",
+                     type="csv", key="gauge_file")
+    st.subheader("Expected arrivals")
+    st.data_editor(PDF0, num_rows="dynamic", use_container_width=True, key="parcels")
+    c1, c2, c3 = st.columns(3)
+    c1.number_input("CDU plan LS (t/day)", 0, 40_000, 4_000, 500, key="t_ls")
+    c2.number_input("CDU plan MS (t/day)", 0, 40_000, 8_000, 500, key="t_ms")
+    c3.number_input("CDU plan HS (t/day)", 0, 40_000, 4_000, 500, key="t_hs")
+    st.file_uploader("Crude plan by day, e.g. from PIMS / CDU schedule (optional CSV: day, LS_tpd, MS_tpd, HS_tpd) "
+                     "- overrides the constant rates for the days it covers", type="csv", key="pims_file")
+
+    st.subheader("Automatic tank readiness for the sidebar ship")
+    st.caption(f"Tank levels: {tank_src} · Crude plan: {plan_src} · Sidebar ship arrives on day {arrival_day} "
+               f"at {arrival_hour:04.1f} h ({crude}, {cargo:,.0f} t) · Matched to: {ship_match}")
+    if proj is not None:
+        k = st.columns(4)
+        k[0].metric("Chance of waiting (optimiser plan)", f"{proj.chance_of_wait('optimiser'):.0%}")
+        k[1].metric("Expected wait (optimiser plan)", f"{proj.expected_wait('optimiser'):.0f} h")
+        k[2].metric("Chance of waiting (rule of thumb)", f"{proj.chance_of_wait('rule'):.0%}")
+        k[3].metric("Expected wait (rule of thumb)", f"{proj.expected_wait('rule'):.0f} h")
+        st.dataframe(proj.table, hide_index=True, use_container_width=True)
+        st.caption(f"The simulation uses the **{TR.PLANS[proj.basis].lower()}** (sidebar). The gap between the two "
+                   "plans is the value of following the optimiser. Each replay picks one of the three draw-rate "
+                   "cases (25/50/25). Planning is in whole days; an hourly view of the 48 h around arrival is the "
+                   "next step.")
+        if proj.note:
+            st.warning(proj.note)
+    else:
+        st.info("Tank readiness is set manually in the sidebar. Choose an Auto option there to use these inputs.")
+
     if st.button("Optimise tank allocation"):
-        tanks = [Tank(r.id, float(r.cap_t), float(r.heel_t), float(r.inv0_t), (r.grade0 or None),
-                      set(range(int(r.maint_from), int(r.maint_to) + 1)) if r.maint_from >= 0 else set())
-                 for r in tdf.itertuples()]
-        parcels = [Parcel(r.id, r.grade, float(r.qty_t), int(r.arrival_day), float(r.dem_rate_usd_day), r.vessel)
-                   for r in pdf.itertuples()]
-        case = UllageCase(tanks, parcels, {"LS": [ls] * horizon, "MS": [ms] * horizon, "HS": [hs] * horizon}, int(horizon))
+        tanks = TR.tanks_from_df(tdf_cur)
+        parcels = TR.parcels_from_df(pdf_cur)
+        case = UllageCase(tanks, parcels, cdu_plan, int(horizon_cur))
         g, o = greedy_baseline(case), optimise(case)
         cmpd = pd.DataFrame([{"Plan": "Greedy FIFO", **g["summary"]}, {"Plan": "Ullage MILP", **o["summary"]}])
         for col in ["demurrage_inr", "total_cost_inr"]:
@@ -369,7 +489,7 @@ with tabML:
     st.subheader("2 · ML-predicted odds (alternative)")
     try:
         m_all, n_all = (models, n_hist) if (use_ml and models) else load_models(v_b)
-        st.dataframe(ML.summary_table(m_all, plan, ops_from_inputs(ullage_ready_prob=ullage_ready, shore_cap_tph=shore)),
+        st.dataframe(ML.summary_table(m_all, plan, ops_from_inputs(ullage_ready_prob=1 - raw_p_manual, shore_cap_tph=shore)),
                      hide_index=True, use_container_width=True)
         with st.expander("How well each odds model predicted the latest voyages"):
             st.dataframe(ML.test_table(m_all), hide_index=True, use_container_width=True)
