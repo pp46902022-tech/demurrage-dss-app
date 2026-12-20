@@ -21,6 +21,8 @@
 | `src/ullage_optimizer.py` | **Tank ullage optimisation engine**: multi-period MILP for parcel → tank allocation and CDU draw-down (inventory, capacity, heel, segregation, diet plan, settling, cleaning); greedy FIFO baseline |
 | `src/discharge_rate.py` | **Optimal discharge rate calculator**: required = cargo ÷ available time vs vessel pumps, Darcy–Weisbach pipeline capacity, tank fill limits; pre-arrival screen |
 | `src/avoidance.py` | **Demurrage avoidance simulator**: ullage +h, shore +t/h, berth window, pre-arrival tank switching; per voyage, fleet, marginal-value curves |
+| `src/ml_inputs.py` | **ML delay-odds models**: one small model per delay (berth busy, berth wait, tank space short, tank wait, weather, shore speed), chronological hold-out, used only if it beats its baseline; predictions replace the fixed odds fed to Monte Carlo. Contract rules and the decision rule stay rule-based |
+| `src/history_resampling.py` | **Historical resampling, ML-matched (recommended design)**: each Monte Carlo replay is built from real past delays; waiting delays come as one package from a similar past visit, at-berth stoppages are mixed across similar visits; similarity by weighted nearest neighbours (never fewer than ~30 effective visits, recent years weigh more); back-test against fixed assumptions and a naive baseline |
 | `run_enhancements.py` | Reproduces the enhancement tables and charts (~1 minute) |
 | `app/streamlit_app.py` | 4-module decision-support prototype + avoidance simulator, ullage optimiser, discharge rate check, SOF laytime calculator |
 | `app/app_core.py` | Prototype logic (testable without Streamlit) |
@@ -34,6 +36,8 @@
 pip install pandas numpy scipy scikit-learn matplotlib openpyxl streamlit
 python3 tests/test_engine.py          # engine checks
 python3 tests/test_enhancements.py    # ullage MILP constraints, rate formula, neutral levers
+python3 tests/test_ml_inputs.py       # ML delay-odds models: baseline gate, hand-off to the simulator
+python3 tests/test_history_resampling.py  # resampling: pool size, levers, removed delays stay removed
 python3 run_all.py                    # data, analytics, charts -> outputs/
 python3 run_enhancements.py           # ullage optimiser, rate calculator, avoidance simulator
 python3 build_excel.py                # Excel deliverables
