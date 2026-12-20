@@ -69,7 +69,7 @@ def driver_contributions(plan, p, n=500) -> pd.DataFrame:
     """Expected demurrage removed if each risk driver were neutralised (one at a time)."""
     base = mc_risk(plan, p, n)["e_dem_usd"]
     tests = {
-        "Port congestion": replace(p, p_berth_occupied=0.0),
+        "Port congestion": replace(p, p_berth_occupied=0.0, berth_occupied_override=0.0),
         "Tank ullage shortfall": replace(p, p_ullage_not_ready=0.0),
         "Shore receiving limit": replace(p, shore_cap_multiplier=10.0),
         "Tank changeovers & shore breakdowns": replace(p, changeover_reduction=0.0, p_shore_breakdown=0.0),
@@ -106,3 +106,72 @@ def whatif(plan, base_p, new_p, cost_inr, n=800, fx=A.INR_PER_USD) -> pd.DataFra
 def confidence(samples: pd.Series) -> str:
     se = samples.std() / np.sqrt(len(samples))
     return f"Monte Carlo ±{1.96 * se:,.0f} USD (95%) - parameters are SYNTHETIC assumptions; calibrate to real SOFs before use."
+
+
+# ---------------------------------------------------------------------------------
+# v2.0.0 helpers
+# ---------------------------------------------------------------------------------
+def decide(plan, options: dict, costs: dict, feasible: dict, n: int, criterion: str = "expected",
+           fx: float = A.INR_PER_USD) -> pd.DataFrame:
+    """Expected net benefit of each option vs doing nothing (same random numbers).
+    criterion 'expected': best expected net benefit > 0 and feasible.
+    criterion 'cautious': as above, and the bad case (90th percentile) must not get worse."""
+    base = mc_risk(plan, options["None"], n)
+    rows = []
+    for k, p in options.items():
+        r = base if k == "None" else mc_risk(plan, p, n)
+        d = (base["samples"].dem_usd - r["samples"].dem_usd) * fx
+        se = float(d.std() / np.sqrt(len(d))) if len(d) > 1 else 0.0
+        avoided = float(d.mean())
+        rows.append(dict(option=k, feasible=feasible.get(k, (True, "Feasible"))[0],
+                         note=feasible.get(k, (True, "Feasible"))[1], p_demurrage=r["p_demurrage"],
+                         e_dem_inr=r["e_dem_usd"] * fx, p90_inr=r["p90_dem_usd"] * fx,
+                         gross_h_saved=base["e_turnaround_h"] - r["e_turnaround_h"],
+                         countable_h_saved=base["e_countable_h"] - r["e_countable_h"],
+                         avoided_inr=avoided, avoided_se_inr=se, cost_inr=costs.get(k, 0.0),
+                         net_inr=avoided - costs.get(k, 0.0)))
+    df = pd.DataFrame(rows)
+    ok = df[(df.feasible) & (df.net_inr > 0) & (df.option != "None")]
+    if criterion == "cautious":
+        ok = ok[ok.p90_inr <= df.loc[df.option == "None", "p90_inr"].iloc[0] + 1e-6]
+    best = ok.sort_values("net_inr", ascending=False).option.iloc[0] if len(ok) else "None"
+    df["recommended"] = df.option == best
+    return df
+
+
+def sensitivity(plan, p, n: int, fx: float = A.INR_PER_USD) -> pd.DataFrame:
+    """One-at-a-time sensitivity of THIS ship's expected demurrage to its key inputs."""
+    base = mc_risk(plan, p, n)["e_dem_usd"] * fx
+    c = plan.contract
+    tests = {
+        "Demurrage rate ±20%": (replace(plan, contract=replace(c, demurrage_rate_usd_day=c.demurrage_rate_usd_day * 0.8)),
+                               replace(plan, contract=replace(c, demurrage_rate_usd_day=c.demurrage_rate_usd_day * 1.2))),
+        "Free hours (laytime) ±6 h": (replace(plan, contract=replace(c, laytime_allowed_h=c.laytime_allowed_h + 6)),
+                                      replace(plan, contract=replace(c, laytime_allowed_h=max(6.0, c.laytime_allowed_h - 6)))),
+        "Congestion index ±0.3": (replace(plan, queue_index=max(0.1, plan.queue_index - 0.3)),
+                                  replace(plan, queue_index=plan.queue_index + 0.3)),
+        "Cargo size ±10%": (replace(plan, cargo_t=plan.cargo_t * 0.9), replace(plan, cargo_t=plan.cargo_t * 1.1)),
+        "Ship pump rate ±15%": (replace(plan, vessel_pump_rate_tph=plan.vessel_pump_rate_tph * 1.15),
+                                replace(plan, vessel_pump_rate_tph=plan.vessel_pump_rate_tph * 0.85)),
+    }
+    rows = []
+    for k, (lo, hi) in tests.items():
+        a, b = mc_risk(lo, p, n)["e_dem_usd"] * fx, mc_risk(hi, p, n)["e_dem_usd"] * fx
+        rows.append(dict(driver=k, favourable=min(a, b), adverse=max(a, b), base=base, swing=abs(b - a)))
+    return pd.DataFrame(rows).sort_values("swing", ascending=False)
+
+
+SOF_SEQUENCE = ["Arrived at anchorage", "Ready notice (NOR) tendered", "All fast (tied up)", "Discharge commenced",
+                "Discharge completed", "Hoses disconnected"]
+
+
+def validate_sof(events: dict) -> list:
+    """Plain-language problems with a timesheet: missing timestamps or events out of order."""
+    errs = []
+    missing = [k for k in SOF_SEQUENCE if events.get(k) is None or pd.isna(events.get(k))]
+    if missing:
+        return ["Missing timestamp: " + ", ".join(missing) + "."]
+    for a, b in zip(SOF_SEQUENCE, SOF_SEQUENCE[1:]):
+        if pd.Timestamp(events[b]) < pd.Timestamp(events[a]):
+            errs.append(f"'{b}' ({pd.Timestamp(events[b]):%d %b %H:%M}) is before '{a}' ({pd.Timestamp(events[a]):%d %b %H:%M}).")
+    return errs

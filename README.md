@@ -1,3 +1,26 @@
+# Crude Demurrage Decision Support System — v2.0.0 (release 2026-12-20)
+
+## Quick start
+
+```bash
+pip install -r requirements.txt
+streamlit run app/streamlit_app.py          # opens http://localhost:8501
+```
+
+Deploy on Streamlit Community Cloud: push this folder to GitHub, then create an app with main file
+`app/streamlit_app.py`. `.streamlit/config.toml` carries the theme. Python 3.10+.
+
+Screens: Overview · Next-ship risk · What-if · Fix values · Recommendation · Tank plan · Discharge rate ·
+Laytime & bill check · History & accuracy. Deep link to a screen with `?section=overview|risk|whatif|avoid|recommend|tanks|rate|laytime|history`.
+
+Documentation: `docs/GAP_ASSESSMENT.md`, `docs/PERFORMANCE.md`, `CHANGELOG.md`, and the separate Word user guide
+and PowerPoint delivered with this release.
+
+Tests: `python tests/test_v2_calculations.py` and `python tests/test_app_screens.py` (plus the earlier tests below).
+Benchmark: `python tools/benchmark.py`.
+
+---
+
 # Demurrage Prevention Decision-Support Framework — Code Package
 
 **IIM Mumbai capstone · From Demurrage Accounting to Demurrage Prevention**
@@ -24,6 +47,8 @@
 | `src/ml_inputs.py` | **ML delay-odds models**: one small model per delay (berth busy, berth wait, tank space short, tank wait, weather, shore speed), chronological hold-out, used only if it beats its baseline; predictions replace the fixed odds fed to Monte Carlo. Contract rules and the decision rule stay rule-based |
 | `src/history_resampling.py` | **Historical resampling, ML-matched (recommended design)**: each Monte Carlo replay is built from real past delays; waiting delays come as one package from a similar past visit, at-berth stoppages are mixed across similar visits; similarity by weighted nearest neighbours (never fewer than ~30 effective visits, recent years weigh more); back-test against fixed assumptions and a naive baseline |
 | `src/tank_readiness.py` | **Automatic tank readiness**: replaces the manual readiness slider and 'ullage tight' flag; runs the tank planner (optimiser plan and rule of thumb) in the background on tank levels (gauging snapshot), the crude plan by day (PIMS / CDU schedule) and expected arrivals, on three draw-rate cases; the sidebar ship's wait for tank space feeds Monte Carlo |
+| `src/history_analytics.py` | **Historical analytics (v2)**: re-runs every past voyage through the contract engine, attributes demurrage to causes, avoidable / partly avoidable / non-controllable split, trends, comparisons |
+| `app/ui.py`, `app/perf.py` | Design system (colours, KPI cards, charts) and performance monitor |
 | `run_enhancements.py` | Reproduces the enhancement tables and charts (~1 minute) |
 | `app/streamlit_app.py` | 4-module decision-support prototype + avoidance simulator, ullage optimiser, discharge rate check, SOF laytime calculator |
 | `app/app_core.py` | Prototype logic (testable without Streamlit) |

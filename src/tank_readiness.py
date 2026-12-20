@@ -113,6 +113,10 @@ class TankProjection:
     fits: bool = True
     note: str = ""
 
+    @property
+    def token(self) -> str:
+        return f"tank:{self.basis}:{tuple(self.waits[self.basis])}:{tuple(self.weights)}"
+
     def sample(self, u: float) -> float:
         cum = np.cumsum(self.weights)
         k = int(min(np.searchsorted(cum, u * cum[-1], side="right"), len(cum) - 1))

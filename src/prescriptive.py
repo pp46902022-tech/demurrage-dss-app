@@ -10,7 +10,9 @@ change in PAYABLE demurrage - not hours x rate. Three quantities are always sepa
 """
 from __future__ import annotations
 
-from dataclasses import replace
+import time as _time
+from collections import OrderedDict
+from dataclasses import fields, replace
 from datetime import datetime, timedelta
 from typing import Dict, List
 
@@ -27,10 +29,41 @@ H = timedelta(hours=1)
 
 def _run_one(plan: VoyagePlan, p: A.OpsParams, rng) -> dict:
     sof, info = simulate_voyage(plan, p, rng)
-    r = calculate(sof, plan.contract)
+    r = calculate(sof, plan.contract, want_segments=False)     # totals only: same numbers, faster
     return dict(turnaround_h=(sof.hoses_disconnected - sof.arrival_anchorage) / H,
                 countable_h=r.laytime_used_h + r.demurrage_h, dem_h=r.demurrage_h,
-                dem_usd=r.demurrage_usd, overrun=int(r.demurrage_h > 0))
+                dem_usd=r.demurrage_usd, overrun=int(r.demurrage_h > 0),
+                prewait_countable_h=r.counted_before_allfast_h)
+
+
+# ---------------------------------------------------------------------------------
+# Result cache: the same voyage + parameters + run count + seed always gives the same
+# answer (seeded random numbers), so results are reused across screens and reruns.
+# The key covers every input that changes the result, so it cannot go stale.
+# ---------------------------------------------------------------------------------
+_MC_CACHE: "OrderedDict[str, dict]" = OrderedDict()
+_MC_MAX = 400
+MC_STATS = {"hits": 0, "misses": 0, "seconds": 0.0}
+
+
+def _params_key(p: A.OpsParams) -> tuple:
+    out = []
+    for f in fields(p):
+        v = getattr(p, f.name)
+        if f.name in ("history", "tank_projection"):
+            out.append(None if v is None else getattr(v, "token", id(v)))
+        else:
+            out.append(v)
+    return tuple(out)
+
+
+def _plan_key(plan: VoyagePlan) -> tuple:
+    return (plan.voyage_id, plan.eta, plan.vessel_class, plan.cargo_t, plan.dwt_t, repr(plan.contract),
+            plan.queue_index, plan.ullage_tight_flag, plan.eta_deviation_h, plan.vessel_pump_rate_tph)
+
+
+def clear_cache():
+    _MC_CACHE.clear()
 
 
 def monte_carlo(p: A.OpsParams, n: int = 4000, seed: int = 7, plan_mod=None) -> pd.DataFrame:
@@ -98,12 +131,25 @@ OPTION_COST_INR = {"None": 0, "Ullage prep": 350_000, "Shore boost": 150_000,
 
 
 def mc_risk(plan: VoyagePlan, p: A.OpsParams = A.BASELINE, n: int = 1000, seed: int = 11) -> dict:
+    key = repr((_plan_key(plan), _params_key(p), int(n), int(seed)))
+    hit = _MC_CACHE.get(key)
+    if hit is not None:
+        _MC_CACHE.move_to_end(key)
+        MC_STATS["hits"] += 1
+        return hit
+    t0 = _time.perf_counter()
     rows = [_run_one(plan, p, np.random.default_rng([seed, i])) for i in range(n)]
     d = pd.DataFrame(rows)
-    return dict(p_demurrage=d.overrun.mean(), e_dem_usd=d.dem_usd.mean(),
-                p50_dem_usd=d.dem_usd.quantile(0.5), p90_dem_usd=d.dem_usd.quantile(0.9),
-                e_turnaround_h=d.turnaround_h.mean(), e_countable_h=d.countable_h.mean(),
-                e_dem_h=d.dem_h.mean(), samples=d)
+    out = dict(p_demurrage=d.overrun.mean(), e_dem_usd=d.dem_usd.mean(),
+               p50_dem_usd=d.dem_usd.quantile(0.5), p90_dem_usd=d.dem_usd.quantile(0.9),
+               e_turnaround_h=d.turnaround_h.mean(), e_countable_h=d.countable_h.mean(),
+               e_dem_h=d.dem_h.mean(), e_prewait_countable_h=d.prewait_countable_h.mean(), samples=d)
+    MC_STATS["misses"] += 1
+    MC_STATS["seconds"] += _time.perf_counter() - t0
+    _MC_CACHE[key] = out
+    if len(_MC_CACHE) > _MC_MAX:
+        _MC_CACHE.popitem(last=False)
+    return out
 
 
 def voyage_decision(plan: VoyagePlan, n: int = 600, fx: float = A.INR_PER_USD,

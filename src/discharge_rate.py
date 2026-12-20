@@ -94,6 +94,7 @@ class RateInputs:
     booster_tph: float = 0.0                     # extra capacity from shore boosters
     demurrage_rate_usd_day: float = 45_000.0
     at_risk_margin: float = 0.10                 # flag AT RISK if capacity margin < 10%
+    shore_receiving_tph: float = 0.0            # operations' shore receiving figure (0 = not used)
 
 
 def calculate(ri: RateInputs, pl: Pipeline = Pipeline(), cr: Crude = Crude()) -> dict:
@@ -110,6 +111,8 @@ def calculate(ri: RateInputs, pl: Pipeline = Pipeline(), cr: Crude = Crude()) ->
         "Shore pipeline at manifold pressure limit": pipe["tph"] + ri.booster_tph,
         "Receiving tanks (max fill x parallel)": ri.tank_max_fill_tph * ri.tanks_in_parallel,
     }
+    if ri.shore_receiving_tph > 0:
+        chain["Shore receiving (operations figure)"] = ri.shore_receiving_tph + ri.booster_tph
     bottleneck = min(chain, key=chain.get)
     achievable = chain[bottleneck]
     pump_h = ri.cargo_t / achievable + slow_loss

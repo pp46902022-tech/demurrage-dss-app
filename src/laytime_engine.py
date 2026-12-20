@@ -156,6 +156,7 @@ class LaytimeResult:
     claim_variance_usd: Optional[float]
     flags: List[str]
     segments: pd.DataFrame
+    counted_before_allfast_h: float = 0.0
 
     def summary(self) -> Dict:
         d = {k: v for k, v in asdict(self).items() if k != "segments"}
@@ -239,7 +240,9 @@ def _treatment(cause: str, on_dem: bool, c: ContractTerms) -> Tuple[float, str, 
     return 1.0, "FULL", "full"
 
 
-def calculate(sof: VoyageSOF, c: ContractTerms) -> LaytimeResult:
+def calculate(sof: VoyageSOF, c: ContractTerms, want_segments: bool = True) -> LaytimeResult:
+    """want_segments=False skips building the segment table (same numbers, ~4x faster);
+    used inside Monte Carlo where only the totals are needed."""
     flags: List[str] = []
     nor = _valid_nor(sof, c, flags)
     t0 = _commencement(sof, c, nor)
@@ -328,13 +331,14 @@ def calculate(sof: VoyageSOF, c: ContractTerms) -> LaytimeResult:
         if dem_start is None and used >= allowed - 1e-9:
             dem_start = e
 
-    seg = pd.DataFrame(rows)
+    seg = pd.DataFrame(rows) if want_segments else pd.DataFrame()
+    counted_before_allfast = sum(r['counted_h'] for r in rows if r['end'] <= sof.all_fast)
 
     # --- 3. pumping warranty --------------------------------------------------------
     pump_excess = 0.0
     deduction = 0.0
     if c.pumping_warranty_h:
-        p = seg[seg.cause.isin(PUMPING_CAUSES)].hours.sum() if len(seg) else 0.0
+        p = sum(r['hours'] for r in rows if r['cause'] in PUMPING_CAUSES)
         pump_excess = max(0.0, p - c.pumping_warranty_h)
         if pump_excess > 0:
             if sof.shore_pressure_restricted:
@@ -386,7 +390,8 @@ def calculate(sof: VoyageSOF, c: ContractTerms) -> LaytimeResult:
         warranty_deduction_h=round(deduction, 3), demurrage_h=round(dem_h, 3),
         overrun_h=round(overrun, 3), demurrage_usd=dem_usd, despatch_usd=desp,
         time_barred=barred, claimed_usd=sof.claimed_usd, claim_variance_usd=var,
-        flags=list(dict.fromkeys(flags)), segments=seg)
+        flags=list(dict.fromkeys(flags)), segments=seg,
+        counted_before_allfast_h=round(counted_before_allfast, 3))
 
 
 def laytime_statement(r: LaytimeResult) -> str:

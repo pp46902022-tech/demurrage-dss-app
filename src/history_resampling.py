@@ -119,6 +119,8 @@ class Resampler:
     ess: Dict[str, float]
     queue_index: float
     busy_rate: float
+    token: str = ""
+    a: dict = None                     # plain numpy columns for fast per-replay access
 
     def pick(self, group: str, u: float) -> int:
         return int(min(np.searchsorted(self.cdf[group], u, side="right"), len(self.cdf[group]) - 1))
@@ -143,7 +145,19 @@ def prepare(db: HistoryDB, plan, vessel_id: str = "", min_ess: float = MIN_ESS,
     w["chg"] = cw / cw.sum()
     cdf = {k: np.cumsum(x) for k, x in w.items()}
     busy = float((w["wait"] * (v.wait_congestion_h.values > 0.25)).sum())
-    return Resampler(db, w, cdf, ess, plan.queue_index, max(busy, 1e-6))
+    import hashlib
+    h = hashlib.sha1()
+    h.update(pd.util.hash_pandas_object(v[["voyage_id", "wait_congestion_h", "wait_ullage_h", "shore_cap_tph"]],
+                                        index=False).values.tobytes())
+    h.update(pd.util.hash_pandas_object(db.chg[["hours"]], index=False).values.tobytes())
+    for k in sorted(w):
+        h.update(np.round(w[k], 12).tobytes())
+    cols = ["wait_congestion_h", "queue_index", "wait_ullage_h", "wait_customs_h", "wait_weather_h", "shore_cap_tph",
+            "SHORE_BREAKDOWN", "VESSEL_PUMP", "VESSEL_OTHER", "WEATHER_STORM", "STRIKE"]
+    arr = {c: v[c].to_numpy(dtype=float) for c in cols}
+    arr["chg_hours"] = db.chg.hours.to_numpy(dtype=float)
+    arr["voyage_id"] = v.voyage_id.astype(str).to_numpy()
+    return Resampler(db, w, cdf, ess, plan.queue_index, max(busy, 1e-6), token="hist:" + h.hexdigest(), a=arr)
 
 
 def _keep(prob: float, ref: float, u: float) -> bool:
@@ -163,9 +177,9 @@ def simulate(plan, p, rng, R: Resampler):
     # ---- waiting package from ONE similar past visit --------------------------------
     i = R.pick("wait", u[0])
     t = nor
-    cong = float(v.wait_congestion_h.iat[i])
+    cong = float(R.a["wait_congestion_h"][i])
     if cong > 0:
-        cong *= float(np.clip(plan.queue_index / max(float(v.queue_index.iat[i]), 1e-6), 0.5, 2.0))
+        cong *= float(np.clip(plan.queue_index / max(float(R.a["queue_index"][i]), 1e-6), 0.5, 2.0))
         cong *= p.congestion_coordination_factor
         if p.berth_occupied_override >= 0:          # berth-window lever / driver test
             if u[1] >= min(1.0, p.berth_occupied_override / R.busy_rate):
@@ -177,17 +191,17 @@ def simulate(plan, p, rng, R: Resampler):
     if getattr(p, "tank_projection", None) is not None:   # tank wait from the tank plan, not history
         ull = p.tank_projection.sample(u[17])
     else:
-        ull = float(v.wait_ullage_h.iat[i])
+        ull = float(R.a["wait_ullage_h"][i])
     if ull > 0 and not _keep(p.p_ullage_not_ready, B.p_ullage_not_ready, u[2]):
         ull = 0.0
     ull = max(0.0, ull - p.ullage_ready_advance_h)
     ullage_short = ull > 0.25
     if ullage_short:
         iv.append(Interval("ULLAGE_NOT_READY", t, t + ull * H)); t += ull * H
-    cus = float(v.wait_customs_h.iat[i])
+    cus = float(R.a["wait_customs_h"][i])
     if cus > 0 and _keep(p.p_customs_delay, B.p_customs_delay, u[3]):
         iv.append(Interval("CUSTOMS_DOCS", t, t + cus * H)); t += cus * H
-    wb = float(v.wait_weather_h.iat[i])
+    wb = float(R.a["wait_weather_h"][i])
     ref_wb = B.p_weather_berthing_monsoon if plan.monsoon else B.p_weather_berthing_other
     pw = p.p_weather_berthing_monsoon if plan.monsoon else p.p_weather_berthing_other
     if wb > 0 and _keep(pw, ref_wb, u[4]):
@@ -202,7 +216,7 @@ def simulate(plan, p, rng, R: Resampler):
 
     # ---- discharge: this ship's cargo and pumps, shore speed from a similar visit ----
     j = R.pick("shore", u[7])
-    shore_cap = max(2_000.0, float(v.shore_cap_tph.iat[j])) * p.shore_cap_multiplier + p.shore_cap_add_tph
+    shore_cap = max(2_000.0, float(R.a["shore_cap_tph"][j])) * p.shore_cap_multiplier + p.shore_cap_add_tph
     v_rate = plan.vessel_pump_rate_tph
     eff = min(v_rate, shore_cap)
     pump_h = plan.cargo_t / eff
@@ -215,18 +229,18 @@ def simulate(plan, p, rng, R: Resampler):
     stops = []
     for k in range(MAX_CHANGEOVERS):
         c = R.pick("chg", uc[k])
-        d = float(R.db.chg.hours.iat[c]) * p.changeover_reduction if k < n_tanks - 1 else 0.0
+        d = float(R.a["chg_hours"][c]) * p.changeover_reduction if k < n_tanks - 1 else 0.0
         stops.append(("TANK_CHANGEOVER", d))
-    sb = float(v.SHORE_BREAKDOWN.iat[R.pick("shore", u[8])])
+    sb = float(R.a["SHORE_BREAKDOWN"][R.pick("shore", u[8])])
     stops.append(("SHORE_BREAKDOWN", sb if _keep(p.p_shore_breakdown, B.p_shore_breakdown, u[9]) else 0.0))
     vk = R.pick("vessel", u[10])
-    vb = float(v.VESSEL_PUMP.iat[vk] + v.VESSEL_OTHER.iat[vk])
+    vb = float(R.a["VESSEL_PUMP"][vk] + R.a["VESSEL_OTHER"][vk])
     stops.append(("VESSEL_PUMP", vb if _keep(p.p_vessel_pump_breakdown, B.p_vessel_pump_breakdown, u[11]) else 0.0))
-    st_ = float(v.WEATHER_STORM.iat[R.pick("season", u[12])])
+    st_ = float(R.a["WEATHER_STORM"][R.pick("season", u[12])])
     ref_s = B.p_storm_monsoon if plan.monsoon else B.p_storm_other
     ps = p.p_storm_monsoon if plan.monsoon else p.p_storm_other
     stops.append(("WEATHER_STORM", st_ if _keep(ps, ref_s, u[13]) else 0.0))
-    sk = float(v.STRIKE.iat[R.pick("season", u[14])])
+    sk = float(R.a["STRIKE"][R.pick("season", u[14])])
     stops.append(("STRIKE", sk if _keep(p.p_strike, B.p_strike, u[15]) else 0.0))
     order = rng.permutation(len(stops))
     stops = [stops[o] for o in order]
@@ -247,7 +261,7 @@ def simulate(plan, p, rng, R: Resampler):
                     discharge_commenced=dc, discharge_completed=dcomp, hoses_disconnected=hoses_off,
                     intervals=iv, shore_pressure_restricted=shore_restricted, vessel_pressure_records_ok=None)
     info = dict(shore_cap_tph=round(shore_cap), effective_rate_tph=round(eff), ullage_short=ullage_short,
-                n_receiving_tanks=n_tanks, pumping_h=round(pump_h, 2), history_visit=str(v.voyage_id.iat[i]))
+                n_receiving_tanks=n_tanks, pumping_h=round(pump_h, 2), history_visit=str(R.a["voyage_id"][i]))
     return sof, info
 
 
