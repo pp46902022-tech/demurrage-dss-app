@@ -37,7 +37,7 @@ from src.laytime_engine import ContractTerms, VoyageSOF, Interval, calculate, la
 from src.prescriptive import MC_STATS, mc_risk
 from src.ullage_optimizer import UllageCase, optimise, greedy_baseline, demo_case, GRADES, GRADE_NAME
 
-VERSION, RELEASE = "2.0.0", "2026-12-20"
+VERSION, RELEASE = "2.1.0", "2026-12-21"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
 OUT_DIR = os.path.join(ROOT, "outputs")
@@ -114,7 +114,7 @@ def precomputed():
 
 
 # ======================================================================== sidebar inputs
-SECTIONS = {"overview": "📊 Overview", "risk": "🎯 Next-ship risk", "whatif": "🔧 What-if",
+SECTIONS = {"jd": "⚓ Jawahar Dweep congestion", "overview": "📊 Overview", "risk": "🎯 Next-ship risk", "whatif": "🔧 What-if",
             "avoid": "💰 Fix values", "recommend": "✅ Recommendation", "tanks": "🛢️ Tank plan",
             "rate": "⏱️ Discharge rate", "laytime": "🧾 Laytime & bill check", "history": "📈 History & accuracy"}
 SECTION_KEYS = list(SECTIONS)
@@ -281,7 +281,7 @@ for w in warn:
 
 # ======================================================================== header + navigation
 ui.banner(VERSION, RELEASE, "Bundled data: SYNTHETIC" if not (v_b or e_b) else "History: uploaded files")
-qp = st.query_params.get("section", "overview")
+qp = st.query_params.get("section", "jd")
 default_idx = SECTION_KEYS.index(qp) if qp in SECTION_KEYS else 0
 choice = st.radio("Screen", [SECTIONS[k] for k in SECTION_KEYS], index=default_idx, horizontal=True,
                   label_visibility="collapsed", key="nav")
@@ -1194,7 +1194,13 @@ def page_history():
 
 
 # ======================================================================== dispatch
-PAGES = {"overview": page_overview, "risk": page_risk, "whatif": page_whatif, "avoid": page_avoid,
+def page_jd():
+    import marine_page
+    marine_page.render(dict(chart=chart, table=table, FX=FX, n=n, vclass=vclass, cargo=cargo, eta_dt=eta_dt,
+                            laytime=laytime, rate=rate, window=window, basis=basis))
+
+
+PAGES = {"jd": page_jd, "overview": page_overview, "risk": page_risk, "whatif": page_whatif, "avoid": page_avoid,
          "recommend": page_recommend, "tanks": page_tanks, "rate": page_rate, "laytime": page_laytime,
          "history": page_history}
 PAGES[section]()

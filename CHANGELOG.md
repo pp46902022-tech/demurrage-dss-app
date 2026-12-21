@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.1.0 — 2026-12-21
+
+### Added — Jawahar Dweep congestion, berth prediction and demurrage avoidance (first screen)
+* `src/marine/`: terminal and berth master (configurable JSON, source and verification status per value), geofencing
+  engine (polygon / circle / corridor, GeoJSON, hysteresis, entry / exit / dwell), AIS adapters (AISStream.io,
+  MarineTraffic / Kpler, VesselFinder, file upload) with normalisation and stale-data labelling, vessel status
+  classifier, vessel-to-berth compatibility (unknown = UNCERTAIN, never assumed), public-document ingestion (CSV,
+  Excel, HTML, text PDF incl. the IPA daily vessel-position report), Open-Meteo marine weather adapter with
+  operating-limit flags and favourable windows, SQLite store with the 22+1 tables (PostGIS DDL in
+  `config/marine/schema_postgis.sql`), append-only forecast log.
+* Prediction: service duration and ETA-correction models (benchmark vs ML on a chronological hold-out; ML used only
+  if 5% better), berth release as time-to-event (conditioned on time alongside, or on reported discharge progress),
+  Monte Carlo discrete-event berth scheduler with compatibility, priority classes, outages, weather closures,
+  pilot / tug delay and unannounced arrivals; waiting time split into seven causes that add up exactly.
+* Jetty Congestion Index (0–100) per berth and terminal: factor families (no double counting of correlated
+  indicators), expert vs data-driven weights chosen on hold-out Brier score, contributions in points, calibration
+  table, forecast at 6 / 12 / 24 / 48 / 72 h and 7 days with P10–P90 bands.
+* Congestion-attributable demurrage priced by the existing contract engine (attribution range), avoidance options
+  tested on common random numbers (arrival window, berth allocation, advance documents, berth release), bunching
+  and weather-window detection, what-if scenarios A–E, five-method back-test.
+* Synthetic demonstration terminal (labelled; names `SYN-`, MMSI 999…, no IMO numbers; schematic not a chart).
+* `tests/test_marine.py`: the 15 acceptance cases of the specification and engine checks.
+
+
 ## 2.0.0 — 2026-12-20
 
 ### Added

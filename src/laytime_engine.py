@@ -60,6 +60,11 @@ CAUSES: Dict[str, Tuple[str, str, str]] = {
     "VESSEL_OTHER":           ("VESSEL",   "Vessel",     "Other vessel-caused stoppage"),
     "POST_DISCHARGE":         ("JOINT",    "Baseline",   "Completion to hoses disconnected"),
     "WAITING_OTHER":          ("PORT",     "Influenced", "Waiting - unrecorded reason"),
+    # Jawahar Dweep congestion module (pre-berthing causes from the berth scheduler)
+    "NO_COMPATIBLE_BERTH":    ("PORT",     "Influenced", "No compatible berth free (another berth free but unsuitable)"),
+    "BERTH_OUTAGE":           ("PORT",     "Influenced", "Berth out of service / maintenance"),
+    "SCHEDULE_HOLD":          ("CONTRACT", "Contractual", "Held for agreed arrival / berthing window"),
+    "PILOT_TUG":              ("PORT",     "Influenced", "Pilot / tug not available"),
 }
 BASELINE_CAUSES = {"BERTH_PREP", "DISCHARGE_NORMAL", "POST_DISCHARGE"}
 PUMPING_CAUSES = {"DISCHARGE_NORMAL", "SLOW_RECEIPT_SHORE"}

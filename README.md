@@ -48,6 +48,9 @@ Benchmark: `python tools/benchmark.py`.
 | `src/history_resampling.py` | **Historical resampling, ML-matched (recommended design)**: each Monte Carlo replay is built from real past delays; waiting delays come as one package from a similar past visit, at-berth stoppages are mixed across similar visits; similarity by weighted nearest neighbours (never fewer than ~30 effective visits, recent years weigh more); back-test against fixed assumptions and a naive baseline |
 | `src/tank_readiness.py` | **Automatic tank readiness**: replaces the manual readiness slider and 'ullage tight' flag; runs the tank planner (optimiser plan and rule of thumb) in the background on tank levels (gauging snapshot), the crude plan by day (PIMS / CDU schedule) and expected arrivals, on three draw-rate cases; the sidebar ship's wait for tank space feeds Monte Carlo |
 | `src/history_analytics.py` | **Historical analytics (v2)**: re-runs every past voyage through the contract engine, attributes demurrage to causes, avoidable / partly avoidable / non-controllable split, trends, comparisons |
+| `src/marine/` | **Jawahar Dweep module (first screen)** — see `docs/JAWAHAR_DWEEP.md`: config, geo, ais, tracking, compat, ingest, weather, db, models, queue_sim, engine, jci, demurrage, recommend, backtest, synthetic |
+| `app/marine_page.py` | Jawahar Dweep screen: control tower, tracking, jetty-wise, forecast, waiting time, berth release, demurrage exposure, avoidance actions, what-if, model & data quality, data sources & setup |
+| `config/marine/` | Terminal / berth master (`jawahar_dweep.json`), data-source registry, PostGIS schema |
 | `app/ui.py`, `app/perf.py` | Design system (colours, KPI cards, charts) and performance monitor |
 | `run_enhancements.py` | Reproduces the enhancement tables and charts (~1 minute) |
 | `app/streamlit_app.py` | 4-module decision-support prototype + avoidance simulator, ullage optimiser, discharge rate check, SOF laytime calculator |
