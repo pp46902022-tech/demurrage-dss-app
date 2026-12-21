@@ -892,8 +892,9 @@ def render_dem(ctx, T, run, ex_focus, FX, terms_json, rkey, as_of, **k):
                f"{', NOR 06:00–18:00' if t.get('nor_tender_window') else ''}). This is <b>indicative exposure, not a claim</b>.", "info")
     ui.kpis([ui.kpi("Congestion waiting", f"{e['congestion_h'][1]:.0f} h", f"P10 {e['congestion_h'][0]:.0f} · P90 {e['congestion_h'][2]:.0f} h", "warn"),
              ui.kpi("Chargeable waiting", f"{e['chargeable'][1]:.0f} h", "counted by the contract before all fast (P50)", "neutral"),
-             ui.kpi("Demurrage (all causes)", f"USD {e['total_usd'][1]:,.0f}", f"P10 {e['total_usd'][0]:,.0f} · P90 {e['total_usd'][2]:,.0f} · "
-                    f"chance {e['p_any']:.0%}", "bad" if e["total_usd"][1] > 0 else "good"),
+             ui.kpi("Demurrage, all causes (expected)", f"USD {e['e_total_usd']:,.0f}",
+                    f"chance {e['p_any']:.0%} · P50 {e['total_usd'][1]:,.0f} · P90 {e['total_usd'][2]:,.0f}",
+                    "bad" if e["e_total_usd"] > 0 else "good"),
              ui.kpi("Due to congestion", f"USD {e['e_cong_usd']:,.0f}",
                     f"range USD {e['cong_range_mean'][0]:,.0f}–{e['cong_range_mean'][1]:,.0f} · {ui.lakh(e['e_cong_usd'] * FX)}", "bad"),
              ui.kpi("Due to tide", f"USD {e.get('e_tide_usd', 0):,.0f}",
