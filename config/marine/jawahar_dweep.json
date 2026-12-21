@@ -15,57 +15,144 @@
   },
   "berths": [
     {
-      "berth_id": "JD1", "name": "Jawahar Dweep berth 1", "active": true,
-      "cargo_categories": ["POL_PRODUCT", "OTHER_LIQUID"], "crude": false, "product": true,
-      "max_loa_m": 225.55, "max_beam_m": 39.62, "max_draft_m": 11.2, "max_dwt_t": 70000, "min_ukc_m": null,
-      "pipelines": ["Product lines (configure)"], "operating_window": "24h (verify)",
-      "maintenance": [], "restrictions": "",
+      "berth_id": "JD1",
+      "name": "Jawahar Dweep berth 1",
+      "active": true,
+      "cargo_categories": [
+        "POL_PRODUCT",
+        "OTHER_LIQUID"
+      ],
+      "crude": false,
+      "product": true,
+      "max_loa_m": 225.55,
+      "max_beam_m": 39.62,
+      "max_draft_m": 11.2,
+      "max_dwt_t": 70000,
+      "min_ukc_m": null,
+      "pipelines": [
+        "Product lines (configure)"
+      ],
+      "operating_window": "24h (verify)",
+      "maintenance": [],
+      "restrictions": "",
       "source": "ShipNext port page for Jawahar Dweep (secondary source), retrieved 2026-12-21",
-      "verification": "UNVERIFIED - secondary source; confirm with MbPA berth specifications"
+      "verification": "UNVERIFIED - secondary source; confirm with MbPA berth specifications",
+      "approach_depth_cd_m": 10.0
     },
     {
-      "berth_id": "JD2", "name": "Jawahar Dweep berth 2", "active": true,
-      "cargo_categories": ["POL_PRODUCT", "OTHER_LIQUID"], "crude": false, "product": true,
-      "max_loa_m": 225.55, "max_beam_m": 39.62, "max_draft_m": 11.2, "max_dwt_t": 48000, "min_ukc_m": null,
-      "pipelines": ["Product lines (configure)"], "operating_window": "24h (verify)",
-      "maintenance": [], "restrictions": "",
+      "berth_id": "JD2",
+      "name": "Jawahar Dweep berth 2",
+      "active": true,
+      "cargo_categories": [
+        "POL_PRODUCT",
+        "OTHER_LIQUID"
+      ],
+      "crude": false,
+      "product": true,
+      "max_loa_m": 225.55,
+      "max_beam_m": 39.62,
+      "max_draft_m": 11.2,
+      "max_dwt_t": 48000,
+      "min_ukc_m": null,
+      "pipelines": [
+        "Product lines (configure)"
+      ],
+      "operating_window": "24h (verify)",
+      "maintenance": [],
+      "restrictions": "",
       "source": "ShipNext port page for Jawahar Dweep (secondary source), retrieved 2026-12-21",
-      "verification": "UNVERIFIED - secondary source; confirm with MbPA berth specifications"
+      "verification": "UNVERIFIED - secondary source; confirm with MbPA berth specifications",
+      "approach_depth_cd_m": 10.0
     },
     {
-      "berth_id": "JD3", "name": "Jawahar Dweep berth 3", "active": true,
-      "cargo_categories": ["POL_PRODUCT", "OTHER_LIQUID"], "crude": false, "product": true,
-      "max_loa_m": 225.55, "max_beam_m": 39.62, "max_draft_m": 11.2, "max_dwt_t": 70000, "min_ukc_m": null,
-      "pipelines": ["Product lines (configure)"], "operating_window": "24h (verify)",
-      "maintenance": [], "restrictions": "",
+      "berth_id": "JD3",
+      "name": "Jawahar Dweep berth 3",
+      "active": true,
+      "cargo_categories": [
+        "POL_PRODUCT",
+        "OTHER_LIQUID"
+      ],
+      "crude": false,
+      "product": true,
+      "max_loa_m": 225.55,
+      "max_beam_m": 39.62,
+      "max_draft_m": 11.2,
+      "max_dwt_t": 70000,
+      "min_ukc_m": null,
+      "pipelines": [
+        "Product lines (configure)"
+      ],
+      "operating_window": "24h (verify)",
+      "maintenance": [],
+      "restrictions": "",
       "source": "ShipNext port page for Jawahar Dweep (secondary source), retrieved 2026-12-21",
-      "verification": "UNVERIFIED - secondary source; confirm with MbPA berth specifications"
+      "verification": "UNVERIFIED - secondary source; confirm with MbPA berth specifications",
+      "approach_depth_cd_m": 10.0
     },
     {
-      "berth_id": "JD4", "name": "Jawahar Dweep berth 4", "active": true,
-      "cargo_categories": ["CRUDE", "POL_PRODUCT"], "crude": true, "product": true,
-      "max_loa_m": 290.0, "max_beam_m": 39.62, "max_draft_m": 11.2, "max_dwt_t": 125000, "min_ukc_m": null,
-      "pipelines": ["Crude line (configure)"], "operating_window": "24h (verify)",
-      "maintenance": [], "restrictions": "",
+      "berth_id": "JD4",
+      "name": "Jawahar Dweep berth 4",
+      "active": true,
+      "cargo_categories": [
+        "CRUDE",
+        "POL_PRODUCT"
+      ],
+      "crude": true,
+      "product": true,
+      "max_loa_m": 290.0,
+      "max_beam_m": 39.62,
+      "max_draft_m": 11.2,
+      "max_dwt_t": 125000,
+      "min_ukc_m": null,
+      "pipelines": [
+        "Crude line (configure)"
+      ],
+      "operating_window": "24h (verify)",
+      "maintenance": [],
+      "restrictions": "",
       "source": "ShipNext port page for Jawahar Dweep (secondary source), retrieved 2026-12-21",
-      "verification": "UNVERIFIED - secondary source; confirm with MbPA berth specifications"
+      "verification": "UNVERIFIED - secondary source; confirm with MbPA berth specifications",
+      "approach_depth_cd_m": 10.0
     },
     {
-      "berth_id": "JD5", "name": "Jawahar Dweep berth 5 (crude, VLCC-capable)", "active": true,
-      "cargo_categories": ["CRUDE"], "crude": true, "product": false,
-      "max_loa_m": null, "max_beam_m": null, "max_draft_m": 17.0, "max_dwt_t": null, "max_cargo_t": 150000, "min_ukc_m": null,
-      "pipelines": ["Crude line to HPCL / BPCL (configure)"], "operating_window": "24h (verify)",
-      "maintenance": [], "restrictions": "",
+      "berth_id": "JD5",
+      "name": "Jawahar Dweep berth 5 (crude, VLCC-capable)",
+      "active": true,
+      "cargo_categories": [
+        "CRUDE"
+      ],
+      "crude": true,
+      "product": false,
+      "max_loa_m": null,
+      "max_beam_m": null,
+      "max_draft_m": 17.0,
+      "max_dwt_t": null,
+      "max_cargo_t": 150000,
+      "min_ukc_m": null,
+      "pipelines": [
+        "Crude line to HPCL / BPCL (configure)"
+      ],
+      "operating_window": "24h (verify)",
+      "maintenance": [],
+      "restrictions": "",
       "source": "Draft 17 m (design) and 150,000 t cargo: VIT B.Arch thesis repository describing JD5 (commissioned Dec 2020). LOA, beam and DWT limits not found in public sources reviewed.",
-      "verification": "UNVERIFIED - LOA / beam / DWT missing; obtain from MbPA"
+      "verification": "UNVERIFIED - LOA / beam / DWT missing; obtain from MbPA",
+      "approach_depth_cd_m": 14.5
     }
   ],
   "unknown_limit_policy": "flag",
   "_unknown_limit_policy_options": "flag = a missing berth limit makes the vessel 'eligible with uncertainty' (shown in amber); strict = a missing limit makes the vessel ineligible",
   "allocation_rules": {
     "_comment": "Assumed rules for simulation; replace with MbPA's actual berthing policy.",
-    "order": ["priority_class", "ready_time"],
-    "priority_classes": {"CRUDE": 1, "POL_PRODUCT": 2, "OTHER_LIQUID": 3},
+    "order": [
+      "priority_class",
+      "ready_time"
+    ],
+    "priority_classes": {
+      "CRUDE": 1,
+      "POL_PRODUCT": 2,
+      "OTHER_LIQUID": 3
+    },
     "use_priority": true,
     "verified": false
   },
@@ -81,13 +168,54 @@
   },
   "jci": {
     "_comment": "Expert starting weights per factor family (sum to 1). Replaced by data-driven weights when the history supports it.",
-    "family_weights": {"queue_pressure": 0.35, "berth_pressure": 0.25, "inflow_pressure": 0.20, "release_risk": 0.10, "marine_restrictions": 0.10},
-    "bands": [[0, 20, "Low"], [21, 40, "Moderate"], [41, 60, "High"], [61, 80, "Very High"], [81, 100, "Severe"]],
+    "family_weights": {
+      "queue_pressure": 0.35,
+      "berth_pressure": 0.25,
+      "inflow_pressure": 0.2,
+      "release_risk": 0.1,
+      "marine_restrictions": 0.1
+    },
+    "bands": [
+      [
+        0,
+        20,
+        "Low"
+      ],
+      [
+        21,
+        40,
+        "Moderate"
+      ],
+      [
+        41,
+        60,
+        "High"
+      ],
+      [
+        61,
+        80,
+        "Very High"
+      ],
+      [
+        81,
+        100,
+        "Severe"
+      ]
+    ],
     "severe_wait_h": 24
   },
   "pir_pau": {
     "enabled": false,
     "_comment": "Optional facility. Kept out of Jawahar Dweep congestion unless explicitly enabled.",
     "berths": []
+  },
+  "tide": {
+    "_comment": "ASSUMPTIONS for the demonstration - replace with MbPA charted depths (approach_depth_cd_m per berth), the harbour master's under-keel-clearance rule and the Chart Datum offset for the tide gauge used.",
+    "ukc_fraction_of_draft": 0.1,
+    "ukc_min_m": 1.0,
+    "msl_above_cd_m": 2.5,
+    "awaiting_tide_counts_as_laytime": true,
+    "verified": false,
+    "approach_depth_note": "approach_depth_cd_m in each berth = least charted depth (m below Chart Datum) on the approach and in the berth pocket. Values supplied are ASSUMPTIONS, not charted depths."
   }
 }

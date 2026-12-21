@@ -1,4 +1,4 @@
-# Jawahar Dweep — congestion prediction, berth scheduling and demurrage avoidance (v2.1.0)
+# Jawahar Dweep — congestion prediction, berth scheduling and demurrage avoidance (v2.2.0)
 
 First screen of the Crude Demurrage DSS. It answers, for an HPCL vessel heading for Jawahar Dweep: **most likely
 waiting time, which berth, probability of delay, demurrage due to congestion, and what can be done now.**
@@ -43,6 +43,14 @@ UNVERIFIED and editable in *Data sources & setup → Berth master*. Confirm with
 **Geofences.** No coordinates are shipped. Upload verified GeoJSON. The demonstration uses a schematic plane (km)
 that is labelled as not a chart. The weather point default is the Mumbai Port reference coordinate (not the jetty).
 
+## 1b. Tide
+Sources in order of preference: uploaded official tide table (Survey of India / MbPA / INCOIS predictions, m above
+Chart Datum) → Open-Meteo `sea_level_height_msl` (model including tides and surge, referenced to global mean sea level,
+limited coastal accuracy, not for navigation) converted to CD with a configured offset → harmonic extension → synthetic
+(demonstration). Requirement: depth (CD) + tide ≥ draft + UKC. Approach depths (JD1–JD4 10.0 m, JD5 14.5 m), UKC
+(max of 10% of draft, 1.0 m) and MSL-above-CD (2.5 m) are ASSUMPTIONS to replace with MbPA charted depths and the
+harbour master's rules.
+
 ## 2. Methods (one line each)
 * **Status**: zone (highest-priority polygon) + SOG + dwell + hysteresis + evidence of demand; stale reports labelled.
 * **Compatibility**: cargo category, LOA, beam, draft (minus UKC), DWT, cargo; missing value → UNCERTAIN.
@@ -52,7 +60,7 @@ that is labelled as not a chart. The weather point default is the Mumbai Port re
 * **ETA**: AIS ETA, bias correction by lead time and gradient boosting compared; residuals by lead time give windows.
 * **Queue**: non-pre-emptive earliest-feasible-start allocation, priority class then ready time (configurable,
   replace with MbPA policy), weather closures from forecast with lead-time noise, climatology beyond.
-* **Wait split**: documents → congestion → no compatible berth free → outage → hold → weather → pilot/tug; sums exactly.
+* **Wait split**: documents → congestion → no compatible berth free → outage → hold → weather → awaiting tide → pilot/tug; sums exactly.
 * **JCI**: six factor families, saturating normalisation, weights chosen by hold-out Brier score; points shown.
 * **Demurrage**: each replay → statement of facts → existing laytime engine; congestion share = range of
   "remove first" and "remove last".

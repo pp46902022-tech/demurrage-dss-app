@@ -18,11 +18,12 @@ import streamlit as st
 import ui
 from src.laytime_engine import ContractTerms
 from src.marine import (ais as AIS, backtest as BT, compat, config as CFG, db as DB, demurrage as DEM, engine as EN,
-                        geo as GEO, ingest as ING, jci as JCI, recommend as REC, synthetic as SYN, tracking as TRK,
-                        weather as WX)
+                        geo as GEO, ingest as ING, jci as JCI, recommend as REC, synthetic as SYN, tide as TIDE,
+                        tracking as TRK, weather as WX)
 from src.marine.queue_sim import COMPONENT_LABEL, COMPONENTS, berth_timeline
 
 SUBS = {"tower": "🛰️ Control tower", "track": "📡 Vessel tracking", "jetty": "⚓ Jetty-wise", "fcst": "📈 Congestion forecast",
+        "tide": "🌊 Tide & draft",
         "wait": "⏳ Waiting time", "release": "🔓 Berth release", "dem": "💵 Demurrage exposure",
         "rec": "✅ Avoidance actions", "whatif": "🧪 What-if", "perf": "🩺 Model & data quality", "setup": "⚙️ Data sources & setup"}
 SYMBOL_STYLE = {"waiting": ("triangle-up", ui.AMBER), "approaching": ("circle", ui.TEAL), "berthed": ("square", ui.NAVY),
@@ -375,6 +376,22 @@ def render(ctx: Dict):
             wx = live
         else:
             st.caption(f"⚠️ {wx_msg}. " + ("Synthetic weather used." if wx is not None else "Weather closures from climatology only."))
+    # tide (travels with the weather table so every simulation sees it)
+    tc = T.tide or {}
+    msl_cd = float(ss.get("jd_msl_cd", tc.get("msl_above_cd_m", 2.5)))
+    tide_tbl = None
+    if ss.get("jd_tide_upload") is not None:
+        try:
+            tide_tbl = pd.read_csv(io.BytesIO(ss["jd_tide_upload"]))
+        except Exception as e:
+            st.warning(f"Tide table could not be read ({e}).")
+    ts = TIDE.build(as_of, 288, table=tide_tbl, wx=wx if (wx_live and wx is not None) else None, msl_above_cd_m=msl_cd,
+                    synthetic=mode == "Synthetic demonstration")
+    if wx is None:
+        wx = pd.DataFrame(columns=["time"])
+    wx = wx.copy()
+    wx.attrs["tide"] = ts
+    tide_key = "none" if ts is None else f"{ts.source}:{float(np.nansum(ts.hourly.tide_cd_m)):.3f}"
     # focus vessel
     focus = None
     if ctx.get("eta_dt") is not None:
@@ -384,6 +401,8 @@ def render(ctx: Dict):
             focus["laycan_end"] = pd.Timestamp(ss["jd_laycan"])
     terms = dict(layer="CHARTER_PARTY" if ctx["basis"] == "FOB" else "SALE_CONTRACT", laytime_allowed_h=ctx["laytime"],
                  demurrage_rate_usd_day=float(ctx["rate"]), nor_tender_window=[6, 18] if ctx["window"] else None)
+    if not ss.get("jd_tide_counts", tc.get("awaiting_tide_counts_as_laytime", True)):
+        terms["vessel_fault_causes"] = ["VESSEL_PUMP", "VESSEL_OTHER", "AWAITING_TIDE"]   # excluded (weight 0) by rider
     terms_json = json.dumps(terms)
     sub = st.radio("Sub-screen", list(SUBS.values()), horizontal=True, label_visibility="collapsed", key="jd_tab")
     key_sub = [k for k, v in SUBS.items() if v == sub][0]
@@ -395,7 +414,7 @@ def render(ctx: Dict):
                                None, as_of)
         return
     focus_json = json.dumps(focus, default=str) if focus else None
-    wx_key = "none" if wx is None else f"{wx_msg}:{len(wx)}"
+    wx_key = f"{wx_msg}:{len(wx)}:{tide_key}"
     rkey = f"{mode}|{as_of}|{seed}|{tkey}|{hist_key}|{wx_key}|{focus_json}|{n}"
     run = _run(rkey, snap, tkey, M, wx, focus_json, n, 11, "")
     hs, fw = _jci_fit(hist_key, hist, tkey)
@@ -414,10 +433,10 @@ def render(ctx: Dict):
     args = dict(ctx=ctx, T=T, run=run, fc=fc, vt=vt, status=status, events=events, gs=gs, ais=ais_df, as_of=as_of,
                 ex_focus=ex_focus, M=M, hist=hist, terms_json=terms_json, FX=FX, n=n, focus=focus, wx=wx, snap=snap,
                 tkey=tkey, hist_key=hist_key, rkey=rkey, W=W, fw=fw, hs=hs, world=world, mode=mode, skill=skill,
-                focus_json=focus_json, hist_label=hist_label, hist_wait=hist_wait, wx_msg=wx_msg)
+                focus_json=focus_json, hist_label=hist_label, hist_wait=hist_wait, wx_msg=wx_msg, ts=ts)
     if key_sub == "perf":
         return render_perf(ctx, T, ss, M, hist, hist_label, run, vt, fc, tkey, hist_key, gs, ais_df, world, mode, status, as_of)
-    {"tower": render_tower, "track": render_track, "jetty": render_jetty, "fcst": render_forecast,
+    {"tower": render_tower, "track": render_track, "jetty": render_jetty, "fcst": render_forecast, "tide": render_tide,
      "wait": render_wait, "release": render_release, "dem": render_dem, "rec": render_rec,
      "whatif": render_whatif}[key_sub](**args)
 
@@ -529,6 +548,9 @@ def alerts_list(T, run, fc, vt, as_of, ex, wx, thr_j, thr_w, thr_d):
         h0 = int(np.argmax(closed > 0.5))
         out.append(("warn", f"Weather: berthing likely closed around {_fmt_t(_h(as_of, h0))} "
                             f"({int((closed > 0.5).sum())} h of the next 72 h above the configured limits - UNVERIFIED thresholds)"))
+    if ex and ex.get("n") and ex.get("p_tide", 0) > 0.1:
+        out.append(("warn", f"Your vessel: {ex['p_tide']:.0%} chance of waiting for tide (P90 {ex['tide_h'][2]:.1f} h, "
+                            f"≈ USD {ex['e_tide_usd']:,.0f} of demurrage) - see 🌊 Tide & draft"))
     if ex and ex.get("n") and ex["e_total_usd"] > thr_d:
         out.append(("bad", f"Your vessel: expected demurrage USD {ex['e_total_usd']:,.0f} "
                            f"(congestion share USD {ex['e_cong_usd']:,.0f})"))
@@ -634,6 +656,128 @@ def render_forecast(ctx, T, fc, **k):
                                                                "waiting_vessels": "expected waiting vessels",
                                                                "occupancy": "expected occupancy"})
     table(rnd(show, 2))
+
+
+# ===================================================================================== 4b tide & draft
+def render_tide(ctx, T, run, ts, as_of, focus, focus_json, ex_focus, snap, M, wx, terms_json, FX, n, tkey, rkey, **k):
+    chart, table = ctx["chart"], ctx["table"]
+    ss = st.session_state
+    tc = T.tide or {}
+    if ts is None:
+        st.info("No tide source for this data mode. Upload an official tide table (Survey of India / MbPA / INCOIS "
+                "predictions, metres above Chart Datum) in '⚙️ Data sources & setup' > Weather, tide & secrets, or tick "
+                "'Use live Open-Meteo forecast' to use its model sea level. Until then berthing is not tide-restricted "
+                "in the simulation.")
+        return
+    kind = {"OFFICIAL": "actual", "MODEL": "assumption", "SYNTHETIC": "synthetic"}[ts.data_class]
+    st.markdown(ui.pill(ts.data_class, kind) + f' <span class="perf">{ts.source}{" · " + ts.note if ts.note else ""}</span>',
+                unsafe_allow_html=True)
+    with st.expander("Tide settings (UNVERIFIED assumptions until MbPA / harbour master values are entered)"):
+        c1, c2, c3, c4 = st.columns(4)
+        c1.number_input("Your vessel's arrival draft (m)", 6.0, 22.0, float(json.loads(focus_json)["draft_m"]) if focus_json else 12.0,
+                        0.1, key="jd_tide_draft", on_change=_set_draft)
+        c2.number_input("Mean sea level above Chart Datum (m)", 0.0, 6.0, float(tc.get("msl_above_cd_m", 2.5)), 0.05,
+                        key="jd_msl_cd", help="Used only to convert Open-Meteo's MSL-referenced sea level to Chart Datum.")
+        c3.checkbox("Awaiting tide counts as laytime", value=tc.get("awaiting_tide_counts_as_laytime", True), key="jd_tide_counts",
+                    help="Untick if the charter party rider excludes time awaiting tide / daylight.")
+        c4.caption(f"UKC rule: max({tc.get('ukc_fraction_of_draft', 0.1):.0%} of draft, {tc.get('ukc_min_m', 1.0)} m). "
+                   "Approach depths per berth are in the berth master (approach_depth_cd_m).")
+        dep = T.berths[["berth_id", "approach_depth_cd_m", "max_draft_m"]].rename(columns={"approach_depth_cd_m": "approach depth (m below CD, ASSUMPTION)",
+                                                                                         "max_draft_m": "max draft (m)"})
+        table(dep)
+    h = ts.hourly.iloc[:168].copy()
+    h["lo"], h["hi"] = h.tide_cd_m - 1.28 * h.sd_m, h.tide_cd_m + 1.28 * h.sd_m
+    fv = json.loads(focus_json) if focus_json else None
+    need = {}
+    if fv:
+        need = EN.tide_needs(fv, compat.eligible_berths(fv, T), T)
+    i = run.res.vessel_index("YOUR-VESSEL") if fv else None
+    likely = None
+    if i is not None:
+        bb = run.res.arrays["berth"][:, i]
+        bb = bb[np.isfinite(bb)]
+        likely = run.res.berths[int(pd.Series(bb).mode().iloc[0])].berth_id if len(bb) else None
+    req = need.get(likely, -np.inf) if likely else -np.inf
+    hl = TIDE.high_low(h.time, h.tide_cd_m)
+    nxt_hw = hl[(hl.type == "High water") & (hl.time >= pd.Timestamp(as_of))].head(1)
+    e = ex_focus or {}
+    cards = [ui.kpi("Next high water", _fmt_t(nxt_hw.time.iloc[0]) if len(nxt_hw) else "–",
+                    f"{nxt_hw.height_cd_m.iloc[0]:.2f} m above CD" if len(nxt_hw) else "", "neutral"),
+             ui.kpi("Your vessel: tide needed", f"{req:.2f} m" if np.isfinite(req) else "none",
+                    f"at {likely} · draft {fv['draft_m']:.1f} m" if fv else "", "warn" if np.isfinite(req) else "good")]
+    if e.get("n"):
+        cards += [ui.kpi("Waiting for tide", f"{np.mean(run.res.arrays['tide_h'][:, i]):.1f} h",
+                         f"mean · P90 {e['tide_h'][2]:.1f} h · chance {e['p_tide']:.0%}", "warn" if e["p_tide"] > 0.1 else "good"),
+                  ui.kpi("Demurrage due to tide", f"USD {e['e_tide_usd']:,.0f}",
+                         f"range {e['tide_range_mean'][0]:,.0f}–{e['tide_range_mean'][1]:,.0f} · {ui.lakh(e['e_tide_usd'] * FX)}",
+                         "bad" if e["e_tide_usd"] > 0 else "good"),
+                  ui.kpi("Share of your demurrage", f"{(e['e_tide_usd'] / e['e_total_usd']) if e['e_total_usd'] else 0:.0%}",
+                         f"of USD {e['e_total_usd']:,.0f} expected in total", "neutral")]
+    ui.kpis(cards)
+    band = alt.Chart(h).mark_area(opacity=.18, color=ui.SKY).encode(x=alt.X("time:T", title=None, axis=alt.Axis(format="%d %b %Hh")),
+                                                                  y=alt.Y("lo:Q", title="m above Chart Datum"), y2="hi:Q")
+    line = alt.Chart(h).mark_line(color=ui.NAVY).encode(x="time:T", y="tide_cd_m:Q",
+                                                       tooltip=[alt.Tooltip("time:T", format="%d %b %H:%M"),
+                                                                alt.Tooltip("tide_cd_m:Q", format=".2f", title="tide m CD")])
+    layers = [band, line]
+    if np.isfinite(req):
+        layers.append(alt.Chart(pd.DataFrame({"y": [req], "l": [f"needed {req:.2f} m"]})).mark_rule(color=ui.RED, strokeDash=[5, 3]).encode(y="y:Q"))
+    if i is not None:
+        ar = run.res.arrays["arrival"][:, i]
+        ar = ar[np.isfinite(ar)]
+        if len(ar):
+            win = pd.DataFrame({"a": [_h(as_of, np.percentile(ar, 10))], "b": [_h(as_of, np.percentile(ar, 90))]})
+            layers.insert(0, alt.Chart(win).mark_rect(color=ui.AMBER, opacity=.12).encode(x="a:T", x2="b:T"))
+    chart(ui._base(alt.layer(*layers), 300))
+    st.caption("Blue band = P10–P90 of the tide (prediction / surge uncertainty). Amber = your vessel's likely arrival "
+               "window (P10–P90). Red line = tide needed at your most likely berth.")
+    c1, c2 = st.columns(2)
+    with c1:
+        ui.section("Tidal windows for your vessel (next 7 days)")
+        if np.isfinite(req):
+            wdf = TIDE.windows(h.time, h.tide_cd_m, req)
+            table(rnd(wdf) if len(wdf) else pd.DataFrame([{"note": "no window reaches the required tide"}]))
+        else:
+            st.caption("Not tide-restricted at the likely berth with this draft.")
+    with c2:
+        ui.section("High and low water")
+        table(rnd(hl.head(14)))
+    ui.section("Tide-restricted vessels in the plan", "Required tide per berth = draft + UKC - approach depth.")
+    rows = []
+    for k_, v in enumerate(run.res.vessels):
+        if v.kind == "unannounced" or not v.min_tide:
+            continue
+        th = run.res.arrays["tide_h"][:, k_]
+        rows.append(dict(vessel=v.name, draft_m=v.meta.get("draft_m") if v.meta else None,
+                         needs=", ".join(f"{b}: {x:.2f} m" for b, x in v.min_tide.items()),
+                         mean_tide_wait_h=float(np.nanmean(th)), p_tide_delay=float(np.nanmean(th > 0.05))))
+    table(rnd(pd.DataFrame(rows)) if rows else pd.DataFrame([{"note": "no vessel is tide-restricted"}]))
+    if fv:
+        ui.section("Cost of the tidal restriction", "Same replays with the tide constraint removed (counterfactual).")
+        sj = json.dumps(dict(name="no tide", ignore_tide=True))
+        r0 = _run(rkey + "|notide", snap, tkey, M, wx, focus_json, n, 11, sj)
+        ex0 = _exposure(rkey + "|notide|ex", r0, "YOUR-VESSEL", terms_json, T.marine["shift_anchorage_to_berth_h"], FX)
+        if e.get("n") and ex0.get("n"):
+            d = e["e_total_usd"] - ex0["e_total_usd"]
+            direct = e.get("e_tide_usd", 0.0)
+            if d >= 0:
+                msg = (f"The tidal restriction adds <b>USD {d:,.0f} ({ui.lakh(d * FX)})</b> to your expected demurrage "
+                       f"(USD {e['e_total_usd']:,.0f} with tide vs USD {ex0['e_total_usd']:,.0f} without): USD {direct:,.0f} "
+                       "from your own wait for water, the rest from knock-on queueing behind tide-bound ships. Levers: time "
+                       "the arrival for a tidal window, or arrive at a lighter draft (Avoidance actions / What-if).")
+            else:
+                msg = (f"Net effect of the tide on your vessel is <b>favourable by USD {-d:,.0f}</b> (USD {e['e_total_usd']:,.0f} "
+                       f"with tide vs USD {ex0['e_total_usd']:,.0f} without): deeper-draught ships ahead of you have to wait "
+                       f"for high water, so your vessel berths earlier. Your own wait for water costs USD {direct:,.0f}.")
+            ui.insight(msg, "warn" if d > 0 else "good")
+    st.caption("Tip: switch the sidebar to a Suezmax or raise the arrival draft in Tide settings to see a tide-bound case.")
+
+
+def _set_draft():
+    ss = st.session_state
+    ov = dict(ss.get("jd_focus_over", {}))
+    ov["draft_m"] = float(ss["jd_tide_draft"])
+    ss["jd_focus_over"] = ov
 
 
 # ===================================================================================== 5 waiting time
@@ -752,6 +896,9 @@ def render_dem(ctx, T, run, ex_focus, FX, terms_json, rkey, as_of, **k):
                     f"chance {e['p_any']:.0%}", "bad" if e["total_usd"][1] > 0 else "good"),
              ui.kpi("Due to congestion", f"USD {e['e_cong_usd']:,.0f}",
                     f"range USD {e['cong_range_mean'][0]:,.0f}–{e['cong_range_mean'][1]:,.0f} · {ui.lakh(e['e_cong_usd'] * FX)}", "bad"),
+             ui.kpi("Due to tide", f"USD {e.get('e_tide_usd', 0):,.0f}",
+                    f"range USD {e['tide_range_mean'][0]:,.0f}–{e['tide_range_mean'][1]:,.0f} · {ui.lakh(e.get('e_tide_usd', 0) * FX)}",
+                    "warn" if e.get("e_tide_usd", 0) > 0 else "good"),
              ui.kpi("Indicative gross (simple)", f"USD {e['indicative_gross_usd']:,.0f}",
                     "congestion hours ÷ 24 × rate, ignores laytime", "neutral")])
     c1, c2 = st.columns(2)
@@ -773,13 +920,14 @@ def render_dem(ctx, T, run, ex_focus, FX, terms_json, rkey, as_of, **k):
             x = _exposure(rkey + "|" + v.vid, run, v.vid, terms_json, shift_h, FX)
             if x.get("n"):
                 rows.append(dict(vessel=v.name, status=v.kind, wait_p50=x["wait"][1], congestion_h_p50=x["congestion_h"][1],
-                                 e_demurrage_usd=x["e_total_usd"], e_congestion_usd=x["e_cong_usd"],
+                                 e_demurrage_usd=x["e_total_usd"], e_congestion_usd=x["e_cong_usd"], e_tide_usd=x["e_tide_usd"],
                                  p90_usd=x["total_usd"][2], main_cause=COMPONENT_LABEL.get(x["main_cause"], x["main_cause"])))
     if rows:
         d = pd.DataFrame(rows)
         table(rnd(d, 0))
         st.markdown(f"**Total expected:** USD {d.e_demurrage_usd.sum():,.0f} ({ui.money(d.e_demurrage_usd.sum() * FX)}), "
-                    f"of which congestion USD {d.e_congestion_usd.sum():,.0f}.")
+                    f"of which congestion USD {d.e_congestion_usd.sum():,.0f} and awaiting tide USD {d.e_tide_usd.sum():,.0f} "
+                    "(all causes - congestion, tide, weather, documents, pilot - are inside the total).")
 
 
 # ===================================================================================== 8 recommendations
@@ -831,7 +979,7 @@ def render_rec(ctx, T, run, snap, M, wx, focus_json, terms_json, FX, n, tkey, rk
         bun["from"] = bun["starting_h"].map(lambda h: _fmt_t(_h(as_of, h)) if pd.notna(h) else "–")
         table(bun[["window_h", "max_arrivals", "from"]])
     ui.section("Favourable berthing windows (next 7 days)", "From the weather forecast and the UNVERIFIED limits in the configuration.")
-    if wx is not None and len(wx):
+    if wx is not None and len(wx) and "wave_height_m" in wx:
         fl = WX.restrictions(wx, T.marine)
         win = WX.windows(fl["berthing_ok"], fl["time"], 6)
         table(win if len(win) else pd.DataFrame([{"note": "no 6-hour favourable window in the forecast"}]))
@@ -853,6 +1001,7 @@ def render_whatif(ctx, T, run, snap, M, wx, focus_json, terms_json, FX, n, tkey,
     rate_b = c3.selectbox("Change service rate at", ["none"] + T.berth_ids, key="jd_wi_rb")
     rate_p = c3.slider("Service time change (%)", -40, 60, -15, 5, key="jd_wi_rp")
     wxm = c3.selectbox("Weather", ["as forecast", "clear (no closures)", "closure 24 h from +12 h"], key="jd_wi_wx")
+    notide = c3.checkbox("Remove tidal restriction", False, key="jd_wi_tide")
     elig = compat.eligible_berths(json.loads(focus_json), T) if focus_json else []
     fb = c1.selectbox("Force your vessel's berth", ["any compatible"] + elig, key="jd_wi_fb")
     pr = c1.checkbox("Apply priority classes (crude first)", True, key="jd_wi_pr")
@@ -860,7 +1009,7 @@ def render_whatif(ctx, T, run, snap, M, wx, focus_json, terms_json, FX, n, tkey,
                   outages=[(ob, o_s, o_s + o_d)] if ob != "none" else [],
                   service_factor={rate_b: 1 + rate_p / 100} if rate_b != "none" else {},
                   weather="forecast" if wxm.startswith("as") else "clear" if wxm.startswith("clear") else "closure",
-                  closure=(12, 36), forced_berth={"YOUR-VESSEL": fb} if fb != "any compatible" else {})
+                  closure=(12, 36), forced_berth={"YOUR-VESSEL": fb} if fb != "any compatible" else {}, ignore_tide=notide)
     scen = {"A Existing schedule": dict(name="A"), "B Your vessel 12 h later": dict(name="B", eta_shift_h={"YOUR-VESSEL": 12})}
     if len(elig) > 1:
         scen[f"C Your vessel to {elig[-1]}"] = dict(name="C", forced_berth={"YOUR-VESSEL": elig[-1]})
@@ -1032,7 +1181,7 @@ def render_setup(ctx, T, base_t, ss, world, hist, hist_label):
             stat.append("implemented" if r.implemented else "not integrated - see access")
     reg["status"] = stat
     table(reg[["stage", "kind", "name", "status", "access"]])
-    t1, t2, t3, t4, t5, t6 = st.tabs(["Terminal state", "AIS", "Geofences", "Berth master", "Port documents", "Weather & secrets"])
+    t1, t2, t3, t4, t5, t6 = st.tabs(["Terminal state", "AIS", "Geofences", "Berth master", "Port documents", "Weather, tide & secrets"])
     with t1:
         st.markdown("Upload the current terminal state (one row per vessel). Required: `vessel_id, cargo_category "
                     "(CRUDE / POL_PRODUCT / OTHER_LIQUID), status (berthed / waiting / expected)`; berthed rows need "
@@ -1153,6 +1302,18 @@ def render_setup(ctx, T, base_t, ss, world, hist, hist_label):
         st.caption(wp["label"])
         st.markdown("**Operating limits (UNVERIFIED assumptions until the terminal supplies them):** "
                     + ", ".join(f"{k} = {v}" for k, v in T.marine.items() if k != "verified" and not k.startswith("_")))
+        st.markdown("**Official tide table** - Survey of India / MbPA / INCOIS predictions for the gauge nearest Jawahar Dweep, "
+                    "heights in metres above Chart Datum. Columns `time, height_m` (hourly, or high / low water times).")
+        tu = st.file_uploader("Tide table CSV", type="csv", key="jd_tide_file")
+        if tu is not None:
+            try:
+                TIDE.hourly_from_table(pd.read_csv(io.BytesIO(tu.getvalue())))
+                ss["jd_tide_upload"] = tu.getvalue()
+                st.success("Tide table stored - it now takes priority over model and synthetic tides.")
+            except Exception as e:
+                st.error(f"Tide table rejected: {e}")
+        st.download_button("Download tide table template", "time,height_m\n2026-12-13 03:10,4.1\n2026-12-13 09:25,0.9\n",
+                           "tide_table_template.csv", key="jd_tide_tmpl")
         st.markdown("**Secrets template** - add in Streamlit Cloud > App settings > Secrets, or as environment variables:")
         st.code('AISSTREAM_API_KEY = "..."\nMARINETRAFFIC_API_KEY = "..."\nVESSELFINDER_API_KEY = "..."\n'
                 '# optional: MARINE_DB_PATH = "/path/to/persistent/marine.sqlite"', language="toml")

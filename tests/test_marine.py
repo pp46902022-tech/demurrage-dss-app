@@ -259,8 +259,40 @@ def test_every_sub_screen_renders_under_10_seconds():
     assert not at.exception
     for label in ["🛰️ Control tower", "📡 Vessel tracking", "⚓ Jetty-wise", "📈 Congestion forecast", "⏳ Waiting time",
                   "🔓 Berth release", "💵 Demurrage exposure", "✅ Avoidance actions", "🧪 What-if",
-                  "🩺 Model & data quality", "⚙️ Data sources & setup"]:
+                  "🩺 Model & data quality", "⚙️ Data sources & setup", "🌊 Tide & draft"]:
         t = time.time()
         at.radio(key="jd_tab").set_value(label).run()
         assert not at.exception, (label, at.exception[0].value if at.exception else "")
         assert time.time() - t < 10, label
+
+
+# ------------------------------------------------------------------ tide
+def test_harmonic_fit_recovers_constituents():
+    from src.marine import tide
+    m0 = tide.synthetic_model(T0)
+    times = pd.date_range(T0, periods=24 * 30, freq="h")
+    m = tide.fit_harmonics(times, m0.predict(times))
+    assert abs(m.amp["M2"] - 1.23) < 0.02 and abs(m.mean - 2.5) < 0.02
+    fut = pd.date_range(T0 + timedelta(days=30), periods=48, freq="h")
+    assert np.max(np.abs(m.predict(fut) - m0.predict(fut))) < 0.1
+
+
+def test_tide_restriction_delays_berthing_and_adds_up():
+    tide_m = np.tile(np.where((np.arange(400) % 12) < 4, 4.0, 1.0), (N, 1))   # high water 4 h in every 12
+    v = V("deep", ["JD5"], 5)
+    v.min_tide = {"JD5": 2.0}
+    res = Q.simulate([v], [B("JD5")], ok(), shift_h=2.0, unberth_h=1.0, tide=tide_m)
+    st = res.arrays["start"][:, 0]
+    assert np.all((st.astype(int) % 12) < 4) and np.allclose(res.arrays["tide_h"][:, 0], 12 - 6)
+    components_add_up(res)
+    res0 = Q.simulate([v], [B("JD5")], ok(), shift_h=2.0, unberth_h=1.0, tide=None)
+    assert np.allclose(res0.arrays["tide_h"][:, 0], 0)
+
+
+def test_tide_table_hw_lw_interpolation_and_requirement():
+    from src.marine import tide
+    tbl = pd.DataFrame(dict(time=["2026-12-13 03:00", "2026-12-13 09:12", "2026-12-13 15:24"], height_m=[4.0, 1.0, 4.0]))
+    h = tide.hourly_from_table(tbl)
+    assert h.tide_cd_m.max() <= 4.0 + 1e-9 and h.tide_cd_m.min() >= 1.0 - 1e-9
+    assert tide.required_tide(14.0, 14.5, 0.10, 1.0) == pytest.approx(0.9)
+    assert tide.required_tide(11.0, 14.5, 0.10, 1.0) == -np.inf

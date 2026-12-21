@@ -20,8 +20,10 @@ from .queue_sim import COMPONENTS, SimResult
 
 CAUSE_OF = {"docs_h": "CUSTOMS_DOCS", "congestion_h": "PORT_CONGESTION", "incompatibility_h": "NO_COMPATIBLE_BERTH",
             "outage_h": "BERTH_OUTAGE", "hold_h": "SCHEDULE_HOLD", "weather_h": "WEATHER_BERTHING",
+            "tide_h": "AWAITING_TIDE",
             "pilot_h": "PILOT_TUG"}
 CONGESTION = ("congestion_h", "incompatibility_h")
+TIDE = ("tide_h",)
 
 
 def _sof(vid, t0: datetime, arrival_h, comps: Dict[str, float], shift_h, service_h, cargo_t, prep_h=3.0, post_h=2.0):
@@ -65,11 +67,17 @@ def exposure(res: SimResult, vid: str, t0: datetime, terms: ContractTerms, shift
         none = D({k: 0.0 for k in comps})
         a = full.demurrage_usd - no_cong.demurrage_usd
         b = cong_only.demurrage_usd - none.demurrage_usd
+        if comps.get("tide_h", 0) > 1e-6:
+            ta = full.demurrage_usd - D({k: (0.0 if k in TIDE else x) for k, x in comps.items()}).demurrage_usd
+            tb = D({k: (x if k in TIDE else 0.0) for k, x in comps.items()}).demurrage_usd - none.demurrage_usd
+        else:
+            ta = tb = 0.0
         wait = sum(comps.values())
         cong_h = sum(comps[k] for k in CONGESTION)
         rows.append(dict(run=r, wait_h=wait, cong_total_h=cong_h, chargeable_wait_h=full.counted_before_allfast_h,
                          demurrage_h=full.demurrage_h, demurrage_usd=full.demurrage_usd,
                          cong_usd_low=min(a, b), cong_usd_high=max(a, b), cong_usd_mid=(a + b) / 2,
+                         tide_usd_low=min(ta, tb), tide_usd_high=max(ta, tb), tide_usd_mid=(ta + tb) / 2,
                          base_usd=none.demurrage_usd, **{c: comps[c] for c in COMPONENTS}))
     df = pd.DataFrame(rows)
     if df.empty:
@@ -82,6 +90,9 @@ def exposure(res: SimResult, vid: str, t0: datetime, terms: ContractTerms, shift
                 cong_range_mean=(float(df.cong_usd_low.mean()), float(df.cong_usd_high.mean())),
                 e_total_usd=float(df.demurrage_usd.mean()), e_cong_usd=float(df.cong_usd_mid.mean()),
                 e_base_usd=float(df.base_usd.mean()),
+                e_tide_usd=float(df.tide_usd_mid.mean()),
+                tide_range_mean=(float(df.tide_usd_low.mean()), float(df.tide_usd_high.mean())),
+                tide_h=q(df.tide_h), p_tide=float((df.tide_h > 0.05).mean()),
                 p_any=float((df.demurrage_usd > 0).mean()),
                 indicative_gross_usd=float(df.cong_total_h.mean() / 24 * terms.demurrage_rate_usd_day),
                 main_cause=str(comp_mean.idxmax()) if comp_mean.max() > 0 else "none",

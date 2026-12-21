@@ -65,6 +65,7 @@ CAUSES: Dict[str, Tuple[str, str, str]] = {
     "BERTH_OUTAGE":           ("PORT",     "Influenced", "Berth out of service / maintenance"),
     "SCHEDULE_HOLD":          ("CONTRACT", "Contractual", "Held for agreed arrival / berthing window"),
     "PILOT_TUG":              ("PORT",     "Influenced", "Pilot / tug not available"),
+    "AWAITING_TIDE":          ("EXTERNAL", "External",   "Awaiting tide - draft needs higher water on the approach / berth"),
 }
 BASELINE_CAUSES = {"BERTH_PREP", "DISCHARGE_NORMAL", "POST_DISCHARGE"}
 PUMPING_CAUSES = {"DISCHARGE_NORMAL", "SLOW_RECEIPT_SHORE"}

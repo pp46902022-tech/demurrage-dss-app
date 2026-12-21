@@ -21,6 +21,7 @@ from .models import ETAModel, ServiceModel, remaining_occupancy
 from .queue_sim import SimBerth, SimResult, SimVessel, simulate, summary
 from .synthetic import CLASSES
 from .weather import allowed_matrix
+from . import tide as TIDE
 
 STATE_COLUMNS = ["vessel_id", "name", "cargo_category", "vessel_class", "loa_m", "beam_m", "draft_m", "dwt_t", "cargo_t",
                  "owner", "status", "berth_id", "all_fast", "arrival", "ais_eta", "progress", "rate_tph", "laycan_end", "mmsi"]
@@ -104,10 +105,12 @@ def _rng(seed: int, key: str):
 
 
 def focus_vessel(vclass: str, cargo_t: float, eta: datetime, overrides: Optional[dict] = None) -> dict:
+    """The sidebar ship. Arrival draft defaults to a typical laden draft (Aframax 14.0 m, Suezmax 16.0 m) - an
+    assumption the user should replace with the ship's actual arrival draft (Tide & draft screen)."""
     cls = "Crude Suezmax" if vclass.lower().startswith("suez") else "Crude Aframax"
     cat, loa, beam, dr, dwt, *_ = CLASSES[cls]
     v = dict(vessel_id="YOUR-VESSEL", name="Your vessel (sidebar)", cargo_category=cat, vessel_class=cls, loa_m=loa,
-             beam_m=beam, draft_m=round(float(np.mean(dr)), 1), dwt_t=dwt, cargo_t=cargo_t, owner="HPCL",
+             beam_m=beam, draft_m=14.0 if cls == "Crude Aframax" else 16.0, dwt_t=dwt, cargo_t=cargo_t, owner="HPCL",
              status="expected", berth_id=None, all_fast=pd.NaT, arrival=pd.NaT, ais_eta=pd.Timestamp(eta),
              progress=np.nan, rate_tph=np.nan, laycan_end=pd.NaT)
     v.update(overrides or {})
@@ -127,6 +130,7 @@ class Scenario:
     hold_until_h: Dict[str, float] = field(default_factory=dict)
     docs_ready: List[str] = field(default_factory=list)          # vessels whose documents are prepared in advance
     use_unannounced: bool = True
+    ignore_tide: bool = False                                    # counterfactual: no tidal restriction
 
 
 @dataclass
@@ -138,10 +142,25 @@ class Run:
     eta_offsets: Dict[str, np.ndarray]
 
 
+def tide_needs(v: dict, elig: List[str], terminal: Terminal) -> Dict[str, float]:
+    """Tide (m above CD) each eligible berth needs for this vessel's draft (only restricted berths listed)."""
+    tc = terminal.tide or {}
+    bt = terminal.berths.set_index("berth_id")
+    out = {}
+    for b in elig:
+        dep = bt.loc[b].get("approach_depth_cd_m") if "approach_depth_cd_m" in bt.columns else None
+        need = TIDE.required_tide(v.get("draft_m"), dep, tc.get("ukc_fraction_of_draft", 0.10), tc.get("ukc_min_m", 1.0))
+        if np.isfinite(need):
+            out[b] = need
+    return out
+
+
 def build_and_run(snap: Snapshot, terminal: Terminal, models: Models, wx: Optional[pd.DataFrame],
                   focus: Optional[dict] = None, n: int = 400, seed: int = 11, H: int = 288,
-                  sc: Optional[Scenario] = None) -> Run:
+                  sc: Optional[Scenario] = None, tide_series=None) -> Run:
     sc = sc or Scenario()
+    if tide_series is None and wx is not None:
+        tide_series = wx.attrs.get("tide")          # tide travels with the weather table
     a = snap.as_of
     m = terminal.marine
     table = snap.vessels.copy()
@@ -199,7 +218,7 @@ def build_and_run(snap: Snapshot, terminal: Terminal, models: Models, wx: Option
                                  terminal.rules["priority_classes"].get(v["cargo_category"], 9), elig, arr, docs, service,
                                  pilot, kind=v["status"], hpcl=str(v.get("owner")) == "HPCL",
                                  not_before=sc.hold_until_h.get(vid, -np.inf), cargo_t=float(v.get("cargo_t") or np.nan),
-                                 meta=v))
+                                 meta=v, min_tide=tide_needs(v, elig, terminal)))
         metas.append(dict(vessel_id=vid, name=v.get("name"), category=v["cargo_category"], status=v["status"],
                           berth_id=None, owner=v.get("owner"), eligible=", ".join(elig) or "NONE",
                           ais_eta=v.get("ais_eta"), arrival=v.get("arrival"),
@@ -223,7 +242,8 @@ def build_and_run(snap: Snapshot, terminal: Terminal, models: Models, wx: Option
                 svc = models.service.sample(proto, n, urng, when=a)
                 vessels.append(SimVessel(f"UNANN-{cls}-{k}", f"Unannounced {cls}", cat,
                                          terminal.rules["priority_classes"].get(cat, 9), elig, arr, docs, svc,
-                                         urng.choice(models.pilot, n), kind="unannounced", cargo_t=proto["cargo_t"]))
+                                         urng.choice(models.pilot, n), kind="unannounced", cargo_t=proto["cargo_t"],
+                                         min_tide=tide_needs(proto, elig, terminal)))
     # extra unplanned arrivals within 48 h (scenario: arrival bunching)
     xr = _rng(seed, "extra")
     for k in range(sc.extra_arrivals):
@@ -246,8 +266,10 @@ def build_and_run(snap: Snapshot, terminal: Terminal, models: Models, wx: Option
         if sc.weather == "closure":
             s0, s1 = int(max(sc.closure[0], 0)), int(min(sc.closure[1], H))
             allowed[:, s0:s1] = False
+    tmat = None if (sc.ignore_tide or tide_series is None) else TIDE.matrix(tide_series, n, H, _rng(seed, "tide"))
     res = simulate(vessels, berths, allowed, shift_h=m["shift_anchorage_to_berth_h"],
-                   unberth_h=m["unberthing_after_hoses_off_h"], use_priority=terminal.rules.get("use_priority", True))
+                   unberth_h=m["unberthing_after_hoses_off_h"], use_priority=terminal.rules.get("use_priority", True),
+                   tide=tmat)
     return Run(res, pd.DataFrame(metas), snap, sc, offsets)
 
 

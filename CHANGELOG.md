@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.2.0 — 2026-12-21
+
+### Added — tide prediction and its demurrage effect (Jawahar Dweep)
+* `src/marine/tide.py`: tide from (1) an uploaded official tide table (hourly or high / low water, cosine
+  interpolation), (2) Open-Meteo model sea level converted to Chart Datum with a configured offset, (3) harmonic
+  extension (least-squares fit of M2, S2, N2, K2, K1, O1, P1, M4, MS4 with the Rayleigh criterion), (4) synthetic
+  demonstration tide; per-replay uncertainty growing with lead time; tidal windows; high / low water.
+* Berth scheduler: per vessel and berth, berthing only when tide >= draft + UKC - approach depth; new wait component
+  'Awaiting tide' (wait split still adds up exactly). Synthetic history now includes tide delays.
+* Contract engine cause AWAITING_TIDE (counts as laytime by default; can be excluded as a charter-party rider).
+* Demurrage: tide share of each vessel's demurrage (range, like congestion), included in the overall demurrage;
+  counterfactual 'no tidal restriction' cost including knock-on queueing.
+* New sub-screen 🌊 Tide & draft; tide alert on the control tower; tide KPI on Demurrage exposure; 'Remove tidal
+  restriction' in What-if; tide table upload in Setup. Approach depths and UKC rule in configuration (ASSUMPTIONS).
+
+
 ## 2.1.0 — 2026-12-21
 
 ### Added — Jawahar Dweep congestion, berth prediction and demurrage avoidance (first screen)

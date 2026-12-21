@@ -9,7 +9,7 @@ are compared on identical replays.
 
 Every vessel's waiting time is split without double counting into, in order:
 documents / clearance -> berth congestion -> no compatible berth free (while an incompatible one was) -> berth outage
--> scheduling hold -> weather closure -> pilot / tug. The parts add up exactly to the total wait.
+-> scheduling hold -> weather closure -> awaiting tide -> pilot / tug. The parts add up exactly to the total wait.
 """
 from __future__ import annotations
 
@@ -19,10 +19,11 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-COMPONENTS = ["docs_h", "congestion_h", "incompatibility_h", "outage_h", "hold_h", "weather_h", "pilot_h"]
+COMPONENTS = ["docs_h", "congestion_h", "incompatibility_h", "outage_h", "hold_h", "weather_h", "tide_h", "pilot_h"]
 COMPONENT_LABEL = {"docs_h": "Documents / port clearance", "congestion_h": "Berth occupied (congestion)",
                    "incompatibility_h": "No compatible berth free", "outage_h": "Berth outage / maintenance",
                    "hold_h": "Scheduling hold (requested arrival window)", "weather_h": "Weather closure",
+                   "tide_h": "Awaiting tide (draft / under-keel clearance)",
                    "pilot_h": "Pilot / tug availability"}
 
 
@@ -42,6 +43,7 @@ class SimVessel:
     not_before: float = -np.inf    # requested arrival-window start for berthing (scenario)
     cargo_t: float = np.nan
     meta: dict = field(default_factory=dict)
+    min_tide: Dict[str, float] = field(default_factory=dict)   # berth -> tide (m above CD) needed to berth
 
 
 @dataclass
@@ -74,14 +76,14 @@ class SimResult:
 def _next_allowed_table(allowed: np.ndarray) -> np.ndarray:
     """nxt[r, h] = first hour >= h when berthing is allowed (H if none)."""
     n, H = allowed.shape
-    nxt = np.full((n, H + 1), H, dtype=np.int32)
-    for h in range(H - 1, -1, -1):
-        nxt[:, h] = np.where(allowed[:, h], h, nxt[:, h + 1])
-    return nxt
+    idx = np.where(allowed, np.arange(H, dtype=np.int32)[None, :], np.int32(H))
+    nxt = np.minimum.accumulate(idx[:, ::-1], axis=1)[:, ::-1]
+    return np.concatenate([nxt, np.full((n, 1), H, np.int32)], axis=1)
 
 
 def simulate(vessels: Sequence[SimVessel], berths: Sequence[SimBerth], allowed: np.ndarray, *,
-             shift_h: float = 2.5, unberth_h: float = 1.5, use_priority: bool = True) -> SimResult:
+             shift_h: float = 2.5, unberth_h: float = 1.5, use_priority: bool = True,
+             tide: Optional[np.ndarray] = None) -> SimResult:
     n, H = allowed.shape
     V = len(vessels)
     nxt = _next_allowed_table(allowed)
@@ -93,6 +95,25 @@ def simulate(vessels: Sequence[SimVessel], berths: Sequence[SimBerth], allowed: 
     keys = ["arrival", "ready", "start", "all_fast", "hoses_off", "release", "berth"] + COMPONENTS
     out = {k: np.full((n, V), np.nan) for k in keys}
     prio = np.array([v.priority if use_priority else 0 for v in vessels])
+    # (vessel, berth) -> next hour with weather AND tide OK; only for tide-restricted pairs
+    tide_nxt, by_need = {}, {}
+    if tide is not None:
+        for i, v in enumerate(vessels):
+            for b, need in (v.min_tide or {}).items():
+                if b in bpos and np.isfinite(need):
+                    k = round(float(need), 2)
+                    if k not in by_need:
+                        by_need[k] = _next_allowed_table(allowed & (tide[:, :H] >= k))
+                    tide_nxt[(i, bpos[b])] = by_need[k]
+
+    def weather_tide(r, i, j, t):
+        h = int(t) if t > 0 else 0
+        t_w = max(t, float(nxt[r, h])) if h < H else t
+        tbl = tide_nxt.get((i, j))
+        if tbl is None:
+            return t_w, t_w
+        h2 = int(t_w) if t_w > 0 else 0
+        return t_w, (max(t_w, float(tbl[r, h2])) if h2 < H else t_w)
 
     def after_maint(j, t):
         for s, e in maint[j]:
@@ -117,9 +138,7 @@ def simulate(vessels: Sequence[SimVessel], berths: Sequence[SimBerth], allowed: 
                 for j in elig[i]:
                     t = after_maint(j, max(ready[i], free[j]))
                     t = max(t, nb[i])
-                    h = int(t) if t > 0 else 0
-                    if h < H:
-                        t = max(t, float(nxt_r[h]))
+                    t = weather_tide(r, i, j, t)[1]
                     key = (t, prio[i], ready[i], rank[j])
                     if best_key is None or key < best_key:
                         best_key, best = key, (i, j)
@@ -131,9 +150,8 @@ def simulate(vessels: Sequence[SimVessel], berths: Sequence[SimBerth], allowed: 
             incompat = float(np.clip(t1 - max(t_ready, any_other), 0, t1 - t_ready))
             t2 = after_maint(j, t1)
             t3 = max(t2, nb[i])
-            h = int(t3) if t3 > 0 else 0
-            t4 = max(t3, float(nxt_r[h])) if h < H else t3
-            start = t4 + vessels[i].pilot[r]
+            t4, t5 = weather_tide(r, i, j, t3)
+            start = t5 + vessels[i].pilot[r]
             af = start + shift_h
             ho = af + vessels[i].service[r]
             rel = ho + unberth_h
@@ -147,9 +165,12 @@ def simulate(vessels: Sequence[SimVessel], berths: Sequence[SimBerth], allowed: 
             o["outage_h"][r, i] = t2 - t1
             o["hold_h"][r, i] = t3 - t2
             o["weather_h"][r, i] = t4 - t3
-            o["pilot_h"][r, i] = start - t4
+            o["tide_h"][r, i] = t5 - t4
+            o["pilot_h"][r, i] = start - t5
             pending.remove(i)
-    return SimResult(list(vessels), list(berths), n, out, allowed, H)
+    res = SimResult(list(vessels), list(berths), n, out, allowed, H)
+    res.tide = tide
+    return res
 
 
 # ------------------------------------------------------------------------------------------- timelines

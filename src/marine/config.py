@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 CFG_DIR = os.path.join(ROOT, "config", "marine")
 
 BERTH_COLUMNS = ["berth_id", "active", "crude", "product", "cargo_categories", "max_loa_m", "max_beam_m",
-                 "max_draft_m", "max_dwt_t", "max_cargo_t", "min_ukc_m", "operating_window", "restrictions",
+                 "max_draft_m", "max_dwt_t", "max_cargo_t", "min_ukc_m", "approach_depth_cd_m", "operating_window", "restrictions",
                  "source", "verification"]
 
 
@@ -29,6 +29,7 @@ class Terminal:
     marine: dict
     jci: dict
     unknown_limit_policy: str = "flag"
+    tide: dict = field(default_factory=dict)
     pir_pau: dict = field(default_factory=dict)
     maintenance: Dict[str, List[tuple]] = field(default_factory=dict)   # berth -> [(start_h, end_h)] relative to as-of
 
@@ -50,7 +51,7 @@ def load_terminal(path: Optional[str] = None) -> Terminal:
         rows.append(r)
     berths = pd.DataFrame(rows, columns=BERTH_COLUMNS)
     return Terminal(port=raw["port"], berths=berths, rules=raw["allocation_rules"], marine=raw["marine_operations"],
-                    jci=raw["jci"], unknown_limit_policy=raw.get("unknown_limit_policy", "flag"),
+                    jci=raw["jci"], unknown_limit_policy=raw.get("unknown_limit_policy", "flag"), tide=raw.get("tide", {}),
                     pir_pau=raw.get("pir_pau", {}))
 
 

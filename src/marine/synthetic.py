@@ -18,6 +18,7 @@ import pandas as pd
 from . import compat
 from .config import Terminal
 from .queue_sim import COMPONENTS, SimBerth, SimVessel, simulate
+from . import tide as TIDE
 
 LABEL = "SYNTHETIC - demonstration data, not Mumbai Port or HPCL records"
 
@@ -43,6 +44,7 @@ class SyntheticWorld:
     weather: pd.DataFrame        # hourly synthetic forecast from as_of (7 days)
     ais: pd.DataFrame            # synthetic AIS tracks (schematic km frame)
     label: str = LABEL
+    tide_hist: pd.DataFrame = None   # synthetic hourly tide over the history (for the tide back-check)
 
 
 def _weather_closures(rng, start: datetime, hours: int) -> np.ndarray:
@@ -110,11 +112,16 @@ def generate(terminal: Terminal, as_of: datetime, years: float = 2.0, seed: int 
             outages.append((s, s + rng.uniform(36, 96)))
         size = terminal.berths.set_index("berth_id").loc[b, "max_dwt_t"]
         berths.append(SimBerth(b, np.zeros(1), maintenance=outages, rank=float(size) if pd.notna(size) else 1e9))
+    from .engine import tide_needs
     sv = [SimVessel(r.vessel_id, r.name, r.cargo_category, int(r.priority), r.eligible, np.array([r.arrival_h]),
-                    np.array([r.docs_h]), np.array([r.service_h]), np.array([r.pilot_h])) for r in vs.itertuples()]
+                    np.array([r.docs_h]), np.array([r.service_h]), np.array([r.pilot_h]),
+                    min_tide=tide_needs(r._asdict(), r.eligible, terminal)) for r in vs.itertuples()]
     m = terminal.marine
+    tmodel = TIDE.synthetic_model(as_of - timedelta(days=400))
+    times = pd.date_range(start, periods=H, freq="h")
+    tide_h = tmodel.predict(times) + np.interp(np.arange(H), np.arange(0, H + 24, 24), rng.normal(0, 0.1, len(range(0, H + 24, 24))))
     res = simulate(sv, berths, allowed, shift_h=m["shift_anchorage_to_berth_h"], unberth_h=m["unberthing_after_hoses_off_h"],
-                   use_priority=terminal.rules.get("use_priority", True))
+                   use_priority=terminal.rules.get("use_priority", True), tide=tide_h[None, :])
     A = {k: v[0] for k, v in res.arrays.items()}
     for k in ("start", "all_fast", "hoses_off", "release"):
         vs[k + "_hr"] = A[k]
@@ -144,7 +151,8 @@ def generate(terminal: Terminal, as_of: datetime, years: float = 2.0, seed: int 
     state = vs[(vs["release"] > as_of - timedelta(days=2)) & (vs["arrival"] <= as_of + timedelta(days=10))].copy()
     weather = synthetic_forecast(rng, as_of, allowed[0, int((as_of - start).total_seconds() // 3600):][:24 * 8], terminal)
     ais = synthetic_ais(rng, state, as_of)
-    return SyntheticWorld(as_of, hist.reset_index(drop=True), state.reset_index(drop=True), weather, ais)
+    return SyntheticWorld(as_of, hist.reset_index(drop=True), state.reset_index(drop=True), weather, ais,
+                          tide_hist=pd.DataFrame(dict(time=times, tide_cd_m=tide_h)))
 
 
 def synthetic_forecast(rng, as_of: datetime, allowed: np.ndarray, terminal: Terminal) -> pd.DataFrame:
