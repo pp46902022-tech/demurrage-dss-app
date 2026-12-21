@@ -16,8 +16,33 @@ import pandas as pd
 import streamlit as st
 
 import ui
-from src.laytime_engine import ContractTerms
-from src.marine import (ais as AIS, backtest as BT, compat, config as CFG, db as DB, demurrage as DEM, engine as EN,
+
+
+def _refresh_stale_modules(expected: str = "2.2.0"):
+    """After a code update Streamlit re-runs this page but may keep older copies of the calculation modules in
+    memory (they are only loaded once per server process). If the loaded version is not the expected one, reload
+    them in dependency order and clear the result caches."""
+    import importlib
+    import sys
+    import src.marine as pkg
+    if getattr(pkg, "API_VERSION", None) == expected:
+        return
+    importlib.reload(pkg)
+    order = ["src.laytime_engine", "src.marine.config", "src.marine.geo", "src.marine.compat", "src.marine.queue_sim",
+             "src.marine.tide", "src.marine.weather", "src.marine.models", "src.marine.ais", "src.marine.tracking",
+             "src.marine.ingest", "src.marine.db", "src.marine.synthetic", "src.marine.engine", "src.marine.jci",
+             "src.marine.demurrage", "src.marine.recommend", "src.marine.backtest"]
+    for name in order:
+        if name in sys.modules:
+            importlib.reload(sys.modules[name])
+    st.cache_resource.clear()
+    st.cache_data.clear()
+
+
+_refresh_stale_modules()
+from src.laytime_engine import ContractTerms  # noqa: E402
+from src.marine import (ais as AIS, backtest as BT, compat, config as CFG, db as DB, demurrage as DEM,  # noqa: E402
+                        engine as EN,
                         geo as GEO, ingest as ING, jci as JCI, recommend as REC, synthetic as SYN, tide as TIDE,
                         tracking as TRK, weather as WX)
 from src.marine.queue_sim import COMPONENT_LABEL, COMPONENTS, berth_timeline
@@ -285,6 +310,7 @@ def explain(vrow: dict, run: EN.Run, terminal) -> list:
 
 # ===================================================================================== main render
 def render(ctx: Dict):
+    _refresh_stale_modules()
     st.markdown(CSS, unsafe_allow_html=True)
     chart, table = ctx["chart"], ctx["table"]
     ss = st.session_state
@@ -377,7 +403,7 @@ def render(ctx: Dict):
         else:
             st.caption(f"⚠️ {wx_msg}. " + ("Synthetic weather used." if wx is not None else "Weather closures from climatology only."))
     # tide (travels with the weather table so every simulation sees it)
-    tc = T.tide or {}
+    tc = getattr(T, "tide", None) or {}
     msl_cd = float(ss.get("jd_msl_cd", tc.get("msl_above_cd_m", 2.5)))
     tide_tbl = None
     if ss.get("jd_tide_upload") is not None:
@@ -662,7 +688,7 @@ def render_forecast(ctx, T, fc, **k):
 def render_tide(ctx, T, run, ts, as_of, focus, focus_json, ex_focus, snap, M, wx, terms_json, FX, n, tkey, rkey, **k):
     chart, table = ctx["chart"], ctx["table"]
     ss = st.session_state
-    tc = T.tide or {}
+    tc = getattr(T, "tide", None) or {}
     if ts is None:
         st.info("No tide source for this data mode. Upload an official tide table (Survey of India / MbPA / INCOIS "
                 "predictions, metres above Chart Datum) in '⚙️ Data sources & setup' > Weather, tide & secrets, or tick "
