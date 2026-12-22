@@ -25,11 +25,17 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app_core import (make_plan, ops_from_inputs, risk, driver_contributions, whatif, decide, sensitivity,
                       INTERVENTION_COST, confidence, validate_sof)
 from perf import Perf
+import importlib
+import marine_page  # noqa: E402  (also reloads stale src.marine modules after an update)
+if getattr(marine_page, "APP_VERSION", None) != "2.3.0":     # server kept an older copy of this page module
+    marine_page = importlib.reload(marine_page)
 import ui
 from src import assumptions as A
 from src import history_analytics as HA
 from src import history_resampling as HR
 from src import ml_inputs as ML
+from src import forecast_log as FL
+from src import live_feeds as LF
 from src import tank_readiness as TR
 from src.avoidance import voyage_simulator, BERTH_WINDOWS, LEVER_COST_INR, make_params, lever_cost
 from src.discharge_rate import RateInputs, Pipeline, Crude, calculate as rate_calc
@@ -37,7 +43,7 @@ from src.laytime_engine import ContractTerms, VoyageSOF, Interval, calculate, la
 from src.prescriptive import MC_STATS, mc_risk
 from src.ullage_optimizer import UllageCase, optimise, greedy_baseline, demo_case, GRADES, GRADE_NAME
 
-VERSION, RELEASE = "2.2.0", "2026-12-21"
+VERSION, RELEASE = "2.3.0", "2026-12-22"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
 OUT_DIR = os.path.join(ROOT, "outputs")
@@ -113,10 +119,77 @@ def precomputed():
     return out
 
 
+# ======================================================================== live feeds (v2.3.0)
+PORT_UTC_OFFSET = timedelta(hours=5, minutes=30)      # Asia/Kolkata: AIS times are UTC, app times are port local time
+st.session_state.setdefault("eta_d", date(2026, 12, 15))
+st.session_state.setdefault("eta_t", time(8, 0))
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def plant_gauging():
+    return LF.gauging(datetime.utcnow())
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def plant_plan(day0: date):
+    return LF.crude_plan(day0)
+
+
+def _apply_eta(eta_local: datetime):
+    st.session_state["eta_d"], st.session_state["eta_t"] = eta_local.date(), eta_local.time().replace(second=0, microsecond=0)
+
+
+def live_eta_box():
+    """Live AIS position and ETA of the incoming ship (sidebar, above the ETA inputs)."""
+    ss_ = st.session_state
+    mmsi = st.text_input("MMSI / IMO for live tracking (optional)", key="v_mmsi",
+                         help="Looks the ship up in the AIS positions loaded on Jawahar Dweep > Data sources & setup, "
+                              "or fetches it from AISStream when an AISSTREAM_API_KEY is configured.")
+    if not mmsi.strip():
+        return
+    from src.marine import ais as AIS
+    adapter = AIS.AISStreamAdapter()
+    ok, why = adapter.available()
+    if st.button("Fetch this ship's position now", disabled=not ok, key="v_fetch",
+                 help=why if not ok else "Listens to AISStream for 30 s for this MMSI anywhere in the world."):
+        res = adapter.fetch_vessel(mmsi, 30)
+        if res.ok:
+            prev = ss_.get("live_ship_ais")
+            ss_["live_ship_ais"] = pd.concat([prev, res.data]) if prev is not None else res.data
+        else:
+            st.caption(f"⛔ {res.message}")
+    frames = [x for x in (ss_.get("jd_ais"), ss_.get("live_ship_ais")) if x is not None and len(x)]
+    ais_all = pd.concat(frames, ignore_index=True) if frames else None
+    pos = LF.incoming_ship(ais_all, mmsi, datetime.utcnow(), ss_.get("jd_geofences"))
+    if not pos.found:
+        st.caption(f"📡 {pos.message}. ETA below is typed.")
+        return
+    age = f"{pos.age_min / 60:,.1f} h ago" if np.isfinite(pos.age_min) else "time unknown"
+    where = f"{pos.lat:.3f}, {pos.lon:.3f}" if np.isfinite(pos.lat) else "no position"
+    st.caption(f"📡 **{pos.name or pos.mmsi}** · {pos.freshness} · last report {age} · {where} · "
+               f"{pos.sog_kn:.1f} kn · to '{pos.destination or '-'}' · source {pos.source}")
+    if pos.message:
+        st.caption(f"⚠️ {pos.message}")
+    if pos.eta is None:
+        st.caption("No usable ETA in the AIS data (no reported ETA, and no verified anchorage geofence to measure "
+                   "distance). ETA below is typed.")
+        return
+    eta_local = pos.eta + PORT_UTC_OFFSET
+    st.caption(f"AIS ETA: **{eta_local:%d %b %Y %H:%M}** port time ({pos.eta_basis}).")
+    follow = st.checkbox("Keep the ETA in step with AIS", value=pos.freshness == "FRESH", key="v_follow",
+                         disabled=pos.freshness != "FRESH",
+                         help="Only for a FRESH position. A stale position is never applied automatically.")
+    if follow and pos.freshness == "FRESH":
+        _apply_eta(eta_local)
+    else:
+        st.button("Use this ETA", key="v_use_eta", on_click=_apply_eta, args=(eta_local,))
+
+
 # ======================================================================== sidebar inputs
 SECTIONS = {"jd": "⚓ Jawahar Dweep congestion", "overview": "📊 Overview", "risk": "🎯 Next-ship risk", "whatif": "🔧 What-if",
             "avoid": "💰 Fix values", "recommend": "✅ Recommendation", "tanks": "🛢️ Tank plan",
-            "rate": "⏱️ Discharge rate", "laytime": "🧾 Laytime & bill check", "history": "📈 History & accuracy"}
+            "rate": "⏱️ Discharge rate", "laytime": "🧾 Laytime & bill check", "history": "📈 History & accuracy",
+            "log": "📒 Forecast log"}
 SECTION_KEYS = list(SECTIONS)
 
 with perf.stage("inputs"):
@@ -129,8 +202,9 @@ with perf.stage("inputs"):
             cargo = st.number_input("Cargo quantity (t)", 50_000, 160_000, 95_000 if vclass == "Aframax" else 135_000, 1_000)
             crude = st.selectbox("Crude family", ["HS · Heavy sour", "MS · Medium sour", "LS · Light sweet"],
                                  help="Decides which tanks can receive this cargo (incompatible crudes are never mixed).")[:2]
-            d = st.date_input("ETA date", datetime(2026, 12, 15))
-            tm = st.time_input("ETA time", time(8, 0))
+            live_eta_box()
+            d = st.date_input("ETA date", key="eta_d")
+            tm = st.time_input("ETA time", key="eta_t")
             vpump = st.number_input("Ship's demonstrated pump rate (t/h)", 2_000, 9_000, int(cargo / 22), 100,
                                     help="From the ship's questionnaire (Q88) or its previous calls. Unloading can never be faster.")
             vessel_id = st.text_input("Vessel ID (optional)", "",
@@ -143,13 +217,19 @@ with perf.stage("inputs"):
             st.caption(f"= {ui.lakh(rate * FX)} per day · {ui.lakh(rate * FX / 24, 2)} per hour at ₹{FX:.0f}/USD (assumption)")
             window = st.checkbox("Ready notice (NOR) only counts 06:00–18:00", value=(basis == "FOB"))
         with st.expander("⚓ Port and refinery status", expanded=True):
-            queue = st.slider("Congestion forecast index (1.0 = normal)", 0.3, 2.5, 1.0, 0.05,
-                              help="How busy the port is expected to be. Rule of thumb: if the agent expects W hours of "
-                                   "berth wait, index ≈ √(W ÷ 10). 1.5 means 50% busier than normal.")
-            ready_mode = st.radio("Tank readiness", ["Auto: optimiser's tank plan (recommended)",
-                                                     "Auto: rule-of-thumb tank plan", "Manual"],
+            cong_mode = st.radio("Congestion index from", ["Jawahar Dweep forecast (auto)", "Manual"],
+                                 help="Auto: the Jawahar Dweep berth-queue forecast for this ship sets the index, so both "
+                                      "screens expect the same berth wait. Manual: set it yourself.")
+            cong_auto = cong_mode.startswith("Jawahar")
+            cong_box = st.container()
+            queue = 1.0 if cong_auto else st.slider(
+                "Congestion forecast index (1.0 = normal)", 0.3, 2.5, 1.0, 0.05,
+                help="How busy the port is expected to be. Rule of thumb: if the agent expects W hours of "
+                     "berth wait, index ≈ √(W ÷ 10). 1.5 means 50% busier than normal.")
+            ready_mode = st.radio("Tank readiness", ["Auto: optimiser's tank plan (recommended)", "Manual"],
                                   help="Auto: worked out from tank levels, the crude plan and expected arrivals by running "
-                                       "the tank planner in the background (inputs on the Tank plan screen). Manual: type a probability.")
+                                       "the tank planner in the background (tank levels and crude plan from the plant feeds "
+                                       "when configured, otherwise the Tank plan screen). Manual: type a probability.")
             ready_auto = ready_mode.startswith("Auto")
             ready_manual = None if ready_auto else st.slider("Probability tank space is ready on arrival", 0.0, 1.0, 0.70, 0.05)
             shore = st.number_input("Shore receiving capacity (t/h)", 2_000, 9_000, 4_000, 100,
@@ -195,7 +275,21 @@ with perf.stage("inputs"):
     tdf_cur = TR.apply_edits(TDF0, ss.get("tanks"))
     pdf_cur = TR.apply_edits(PDF0, ss.get("parcels"))
     tank_src = "Tank table (typed on the Tank plan screen)"
-    if ss.get("gauge_file") is not None:
+    day0 = ss.get("t_day0", date(2026, 12, 4))
+    gfeed, pfeed = plant_gauging(), plant_plan(day0)
+    if gfeed.ok:
+        m = dict(zip(gfeed.data["id"], gfeed.data["inv0_t"]))
+        unknown = sorted(set(m) - set(tdf_cur.id.astype(str)))
+        tdf_cur["inv0_t"] = [m.get(str(i), v) for i, v in zip(tdf_cur.id, tdf_cur.inv0_t)]
+        age = f", as of {gfeed.as_of:%d %b %H:%M} UTC" if gfeed.as_of else ""
+        tank_src = f"Plant gauging feed ({gfeed.freshness}{age})"
+        if gfeed.freshness == "STALE":
+            warn.append(f"Plant gauging feed is STALE{age}; tank levels may be out of date.")
+        if unknown:
+            warn.append(f"Gauging feed has tanks not in the tank table: {', '.join(unknown[:6])}. Add them on the Tank plan screen.")
+    elif gfeed.configured:
+        warn.append(f"{gfeed.message}. The tank table is used.")
+    if not gfeed.ok and ss.get("gauge_file") is not None:
         try:
             g = pd.read_csv(ss["gauge_file"])
             m = dict(zip(g["id"].astype(str), g["inv0_t"].astype(float)))
@@ -205,14 +299,17 @@ with perf.stage("inputs"):
             warn.append("Tank gauging file could not be read (needs columns id, inv0_t); the tank table is used.")
     horizon_cur = int(ss.get("t_horizon", dc_.days))
     pims_df, plan_src = None, "Constant daily rates (Tank plan screen)"
-    if ss.get("pims_file") is not None:
+    if pfeed.ok:
+        pims_df, plan_src = pfeed.data, f"Plant crude plan feed ({pfeed.message})"
+    elif pfeed.configured:
+        warn.append(f"{pfeed.message}. Constant daily rates are used.")
+    if pims_df is None and ss.get("pims_file") is not None:
         try:
             pims_df = pd.read_csv(ss["pims_file"])
             plan_src = f"Crude plan file '{ss['pims_file'].name}'"
         except Exception:
             warn.append("Crude plan file could not be read (needs columns day, LS_tpd, MS_tpd, HS_tpd).")
     cdu_plan = TR.plan_from_inputs(horizon_cur, ss.get("t_ls", 4_000), ss.get("t_ms", 8_000), ss.get("t_hs", 4_000), pims_df)
-    day0 = ss.get("t_day0", date(2026, 12, 4))
     match_opts = ["Add it as a new arrival"] + [str(x) for x in pdf_cur.id.dropna()]
     ship_match = ss.get("t_ship_match", "P3" if "P3" in match_opts else match_opts[0])
     if ship_match not in match_opts:
@@ -230,7 +327,7 @@ if ready_auto:
                 proj = copy.copy(run_projection(TDF_JSON, PDF_JSON, PLAN_JSON, horizon_cur, crude, float(cargo),
                                                 arrival_day, float(rate), f"{vclass} (incoming ship)",
                                                 "" if ship_match.startswith("Add") else ship_match, arrival_hour))
-            proj.basis = "optimiser" if "optimiser" in ready_mode else "rule"
+            proj.basis = "optimiser"
         except Exception as e:
             warn.append(f"Tank planner failed ({e}); manual readiness 0.70 is used.")
     else:
@@ -246,6 +343,22 @@ with perf.stage("inputs"):
         ullage_ready = ready_manual
         ullage_tight = ready_manual < 0.70
     raw_p_manual = (1 - ullage_ready) / (1.9 if ullage_tight else 0.5)   # simulator scales x1.9 / x0.5
+    cong = None
+    if cong_auto:
+        with perf.stage("congestion feed"):
+            cong, jd_cfg = marine_page.congestion_feed(dict(chart=None, table=None, FX=FX, n=n, vclass=vclass, cargo=cargo,
+                                                            eta_dt=eta_dt, laytime=laytime, rate=rate, window=window, basis=basis))
+        with cong_box:
+            if cong.ok:
+                queue = cong.index
+                st.markdown(f"**Index {queue:.2f}** from the Jawahar Dweep forecast")
+                st.caption(f"Expected berth wait {cong.berth_wait_h:.1f} h for this ship (all causes P50 {cong.wait_p50:.0f} h, "
+                           f"P90 {cong.wait_p90:.0f} h) · likely berth {cong.likely_berth or '-'} · forecast at "
+                           f"{cong.as_of:%d %b %H:%M} · terminal state: {cong.source}"
+                           + (" (SYNTHETIC)" if cong.source.startswith("Synthetic") else ""))
+            else:
+                queue = 1.0
+                st.warning(f"{cong.message}. Index 1.0 (normal) is used; choose Manual to set it.")
     plan = make_plan(vclass, cargo, eta_dt, basis, laytime, rate, window, queue, ullage_tight, vpump)
 
     models, n_hist = None, 0
@@ -304,13 +417,44 @@ def sim(p, runs=None, pl=None):
         return risk(pl or plan, p, runs or n)
 
 
+# ======================================================================== forecast log helpers
+LOG_PATH = FL.default_path(ROOT)
+
+
+def _forecast_row(r, stage):
+    return dict(forecast_made=datetime.now().strftime("%Y-%m-%d %H:%M"), stage=stage, app_version=VERSION,
+                vessel_id=vessel_id or ss.get("v_mmsi", "") or "(not entered)", vessel_class=vclass,
+                eta=eta_dt.strftime("%Y-%m-%d %H:%M"), lead_h=round((eta_dt - datetime.now()).total_seconds() / 3600, 1),
+                cargo_t=cargo, basis=basis, laytime_h=laytime, rate_usd_day=rate, congestion_index=round(queue, 3),
+                congestion_source="Jawahar Dweep forecast" + (" (SYNTHETIC terminal)" if cong and cong.source.startswith("Synthetic") else "")
+                if (cong is not None and cong.ok) else "manual", delay_source=DELAY_SRC, tank_readiness=TANK_SRC, replays=n,
+                p_demurrage=round(r["p_demurrage"], 4), expected_inr_lakh=round(r["e_dem_usd"] * FX / 1e5, 3),
+                p50_inr_lakh=round(r["p50_dem_usd"] * FX / 1e5, 3), p90_inr_lakh=round(r["p90_dem_usd"] * FX / 1e5, 3),
+                actual_inr_lakh=None, notes="", synthetic=0)
+
+
+def log_button(r, where):
+    c1, c2, c3 = st.columns([1.3, 1.0, 2.2])
+    lead = (eta_dt - datetime.now()).total_seconds() / 3600
+    guess = (1 if lead > 72 else 2 if lead > 36 else 3 if lead > 0 else 4)
+    stage = c1.selectbox("Forecast stage", FL.STAGES, index=guess, key=f"log_stage_{where}", label_visibility="collapsed")
+    if c2.button("📒 Save to forecast log", key=f"log_btn_{where}"):
+        try:
+            FL.append(LOG_PATH, _forecast_row(r, stage))
+            c3.success("Saved. Enter the actual penalty on the Forecast log screen after the ship sails.")
+        except Exception as e:
+            c3.error(f"Could not save the forecast: {e}")
+
+
 def tone_for_band(b):
     return {"Low": "good", "Medium": "warn", "High": "bad"}.get(b, "neutral")
 
 
 def ship_line():
     return (f"{vclass} · {cargo:,.0f} t {GRADE_NAME[crude].lower()} · ETA {eta_dt:%d %b %Y %H:%M} · {basis} · "
-            f"{laytime:.0f} h free · USD {rate:,.0f}/day · delays: {DELAY_SRC} · tank readiness: {TANK_SRC}")
+            f"{laytime:.0f} h free · USD {rate:,.0f}/day · congestion index {queue:.2f} "
+            f"({'Jawahar Dweep forecast' if (cong is not None and cong.ok) else 'manual'}) · delays: {DELAY_SRC} · "
+            f"tank readiness: {TANK_SRC}")
 
 
 # ======================================================================== 1. OVERVIEW
@@ -417,9 +561,7 @@ def page_overview():
     if r["band"] == "High":
         alerts.append(("bad", f"High demurrage risk: expected penalty {ui.lakh(r['e_dem_usd'] * FX)}. Open <b>Recommendation</b>."))
     if proj and proj.expected_wait() > 0:
-        alerts.append(("warn", f"The {TR.PLANS[proj.basis].lower()} expects a {proj.expected_wait():.0f} h wait for tank space. "
-                       f"With the {TR.PLANS['optimiser' if proj.basis == 'rule' else 'rule'].lower()}: "
-                       f"{proj.expected_wait('optimiser' if proj.basis == 'rule' else 'rule'):.0f} h."))
+        alerts.append(("warn", f"The optimiser's tank plan expects a {proj.expected_wait():.0f} h wait for tank space."))
     if out["status"] == "NOT ACHIEVABLE":
         alerts.append(("bad", f"Unloading cannot finish in free time: bottleneck is <b>{out['bottleneck'].lower()}</b>."))
     for t, msg in alerts or [("good", "No operational alerts for the next ship.")]:
@@ -431,37 +573,31 @@ def page_risk():
     ui.page("🎯", "Next-ship risk", "Two days before arrival: will this ship cost us, how much, and why?",
             [f"The visit is replayed **{n:,} times** with realistic odds for each delay; each replay is priced by the contract engine.",
              "**Chance of a penalty** = share of replays that ran past free time. **Expected penalty** = average over all replays, "
-             "including zeros. **Bad case** = 1 replay in 10 costs more than this.",
-             "**Drivers** = penalty that would disappear if that cause were removed alone (causes overlap, so they do not add up).",
+             "including zeros.",
+             "**Individual contribution to penalty** = penalty that would disappear if that cause were removed alone "
+             "(causes overlap, so the bars do not add up to the total).",
              "Risk bands: Low under 30% chance, Medium 30–60%, High over 60%."], SRC_PILLS)
     st.caption(ship_line())
     r = sim(base_p)
     band = r["band"]
     ui.kpis([ui.kpi("Demurrage risk", band, f"{r['p_demurrage']:.0%} chance of a penalty", tone_for_band(band)),
              ui.kpi("Expected penalty", ui.lakh(r["e_dem_usd"] * FX), f"USD {r['e_dem_usd']:,.0f}", tone_for_band(band)),
-             ui.kpi("Bad case (1 in 10 worse)", ui.lakh(r["p90_dem_usd"] * FX), f"median {ui.lakh(r['p50_dem_usd'] * FX)}", "bad"),
              ui.kpi("Free time used", f"{r['e_countable_h'] / laytime:.0%}", f"{r['e_countable_h']:.1f} of {laytime:.0f} h counted", "warn" if r["e_countable_h"] > laytime else "good")])
     st.write("")
     ui.kpis([ui.kpi("Expected time in port", f"{r['e_turnaround_h']:.1f} h", "arrival to hoses off", "neutral"),
              ui.kpi("Counted by the contract", f"{r['e_countable_h']:.1f} h", "after exclusions and half-rate time", "neutral"),
-             ui.kpi("On penalty", f"{r['e_dem_h']:.1f} h", "expected hours beyond free time", "neutral"),
-             ui.kpi("Counted while waiting", f"{r['e_prewait_countable_h']:.1f} h", "free time used before berthing", "neutral")])
-    c1, c2 = st.columns([1, 1])
-    with c1:
-        chart(ui.histogram(r["samples"].dem_usd * FX / 1e5, "Spread of the penalty across replays (₹ lakh)", "₹ lakh",
-                           marker=r["e_dem_usd"] * FX / 1e5))
-        st.caption(f"{(r['samples'].dem_usd == 0).mean():.0%} of replays pay nothing; the dashed line is the expected penalty.")
-    with c2:
-        with perf.stage("engine"):
-            dc = driver_contributions(plan, base_p, max(300, n // 2))
-        dc["₹ lakh"] = dc.e_dem_removed_usd * FX / 1e5
-        dc = dc[dc["₹ lakh"].abs() > 0.005]
-        chart(ui.hbar(dc.rename(columns={"driver": "Driver"}), "Driver", "₹ lakh", "Penalty removed if each cause is fixed alone (₹ lakh)",
-                      "₹ lakh", colour=ui.TEAL))
-        if len(dc):
-            top = dc.iloc[0]
-            ui.insight(f"<b>{top.driver}</b> is the biggest driver: fixing it alone would remove about "
-                       f"<b>{ui.lakh(top['₹ lakh'] * 1e5)}</b> of the expected {ui.lakh(r['e_dem_usd'] * FX)}. Act there first.", "warn")
+             ui.kpi("On penalty", f"{r['e_dem_h']:.1f} h", "expected hours beyond free time", "neutral")])
+    log_button(r, "risk")
+    with perf.stage("engine"):
+        dc = driver_contributions(plan, base_p, max(300, n // 2))
+    dc["₹ lakh"] = dc.e_dem_removed_usd * FX / 1e5
+    dc = dc[dc["₹ lakh"].abs() > 0.005]
+    chart(ui.hbar(dc.rename(columns={"driver": "Driver"}), "Driver", "₹ lakh", "Individual contribution to penalty (₹ lakh)",
+                  "₹ lakh", colour=ui.TEAL))
+    if len(dc):
+        top = dc.iloc[0]
+        ui.insight(f"<b>{top.driver}</b> contributes most: on its own it accounts for about "
+                   f"<b>{ui.lakh(top['₹ lakh'] * 1e5)}</b> of the expected {ui.lakh(r['e_dem_usd'] * FX)}. Act there first.", "warn")
     st.caption(confidence(r["samples"].dem_usd))
     if st.toggle("Show sensitivity for this ship (runs 10 more simulations)", key="sens"):
         with perf.stage("engine"):
@@ -716,12 +852,7 @@ def page_recommend():
 # ======================================================================== 6. TANK PLAN
 def page_tanks():
     ui.page("🛢️", "Tank plan (ullage optimiser)", "Keep the right tank empty for the right ship.",
-            ["Enter tank stock, arrivals and the daily crude plan (or upload a gauging snapshot and a PIMS crude plan).",
-             "Two plans are compared: the **rule of thumb** (fill the emptiest compatible tank, feed the oldest first) and the "
-             "**optimiser** (mixed-integer linear programme that looks ahead over the whole horizon).",
-             "The incoming ship from the sidebar is included automatically; its expected wait for tank space feeds every "
-             "simulation screen when Tank readiness is set to Auto."],
-            [("USER INPUT", "input"), ("SYNTHETIC EXAMPLE", "synthetic"), ("OPTIMISED", "calculated")])
+            pills=[("USER INPUT", "input"), ("OPTIMISED", "calculated")])
     c0 = st.columns(3)
     c0[0].date_input("Tank data as of (day 0)", value=date(2026, 12, 4), key="t_day0",
                      help="Day 0 of the plan. The incoming ship's arrival day is counted from here.")
@@ -746,18 +877,11 @@ def page_tanks():
                f"{arrival_hour:04.1f} h ({crude}, {cargo:,.0f} t) · matched to: {ship_match}")
     if proj is not None:
         ui.section("Tank readiness for the incoming ship")
-        ui.kpis([ui.kpi("Expected wait · optimiser", f"{proj.expected_wait('optimiser'):.0f} h",
+        gap_h = max(0.0, proj.expected_wait('rule') - proj.expected_wait('optimiser'))
+        ui.kpis([ui.kpi("Expected wait for tank space", f"{proj.expected_wait('optimiser'):.0f} h",
                         f"{proj.chance_of_wait('optimiser'):.0%} chance of any wait", "good" if proj.expected_wait('optimiser') == 0 else "warn"),
-                 ui.kpi("Expected wait · rule of thumb", f"{proj.expected_wait('rule'):.0f} h",
-                        f"{proj.chance_of_wait('rule'):.0%} chance of any wait", "good" if proj.expected_wait('rule') == 0 else "bad"),
-                 ui.kpi("Used in simulations", TR.PLANS[proj.basis], "set in the sidebar", "info"),
-                 ui.kpi("Penalty value of the gap", ui.money(max(0.0, proj.expected_wait('rule') - proj.expected_wait('optimiser')) / 24 * rate * FX),
-                        "hours saved × daily rate (upper bound)", "good")])
-        if proj.expected_wait("rule") > proj.expected_wait("optimiser"):
-            ui.insight(f"Following the optimiser's tank plan avoids about <b>{proj.expected_wait('rule') - proj.expected_wait('optimiser'):.0f} h</b> "
-                       f"of waiting for this ship compared with the rule of thumb.", "good")
-        with st.expander("Results by draw-rate case"):
-            table(proj.table)
+                 ui.kpi("Penalty value of the plan", ui.money(gap_h / 24 * rate * FX),
+                        "waiting avoided × daily rate (upper bound)", "good")])
         if proj.note:
             st.warning(proj.note)
     try:
@@ -766,16 +890,13 @@ def page_tanks():
     except Exception as e:
         st.error(f"The tank plan could not be optimised: {e}")
         return
-    g, o = fp["greedy"], fp["milp"]
-    ui.section("Whole programme: rule of thumb vs optimiser", f"Arrivals list as entered · solver time {fp['solve_s']:.1f} s")
-    gs, os_ = g["summary"], o["summary"]
-    ui.kpis([ui.kpi("Ship-days waiting · rule of thumb", f"{gs['total_delay_days']}", ui.money(gs["demurrage_inr"]) + " penalty", "bad" if gs["total_delay_days"] else "good"),
-             ui.kpi("Ship-days waiting · optimiser", f"{os_['total_delay_days']}", ui.money(os_["demurrage_inr"]) + " penalty", "good" if os_["total_delay_days"] == 0 else "warn"),
-             ui.kpi("Total plan cost · rule", ui.money(gs["total_cost_inr"]), f"{gs['changeovers']} tank switches", "neutral"),
-             ui.kpi("Total plan cost · optimiser", ui.money(os_["total_cost_inr"]), f"{os_['changeovers']} switches · plant short {os_['cdu_shortfall_t']:,.0f} t", "info")])
-    if gs["total_cost_inr"] > os_["total_cost_inr"]:
-        ui.insight(f"The optimiser's plan costs <b>{ui.money(gs['total_cost_inr'] - os_['total_cost_inr'])}</b> less than the rule of thumb "
-                   "over the horizon, after accepting its trade-offs (extra tank switches, small gaps against the crude plan).", "good")
+    o = fp["milp"]
+    ui.section("Optimiser plan for all listed arrivals", f"solver time {fp['solve_s']:.1f} s")
+    os_ = o["summary"]
+    ui.kpis([ui.kpi("Ship-days waiting", f"{os_['total_delay_days']}", ui.money(os_["demurrage_inr"]) + " penalty", "good" if os_["total_delay_days"] == 0 else "warn"),
+             ui.kpi("Tank switches", f"{os_['changeovers']}", "during discharge", "neutral"),
+             ui.kpi("Plant short of crude plan", f"{os_['cdu_shortfall_t']:,.0f} t", "over the horizon", "neutral"),
+             ui.kpi("Total plan cost", ui.money(os_["total_cost_inr"]), "penalty + switches + shortfall", "info")])
     if "not optimal" in str(o.get("status", "")).lower() or "infeasible" in str(o.get("status", "")).lower():
         st.warning(f"Solver status: {o['status']}. Check capacities, arrival days and the horizon.")
     al = o["alloc"].copy()
@@ -801,11 +922,7 @@ def page_tanks():
             x=alt.X("day:Q", title="Plan day"), y=alt.Y("t:Q", title="tonnes"), color=alt.Color("Tank:N", scale=alt.Scale(range=ui.CATS)))
         chart(ui._base(ch, 260))
     with st.expander("Allocation tables"):
-        st.markdown("**Optimiser**")
         table(o["alloc"])
-        st.markdown("**Rule of thumb**")
-        table(g["alloc"])
-        st.write("Tank crude families chosen by the optimiser:", o["designation"])
     with st.expander("How the optimiser works (decision variables, objective, constraints, solver)"):
         st.markdown("""
 **Decision variables** - which crude family each tank holds; on which day each ship is received (0–4 days late);
@@ -857,12 +974,7 @@ def page_rate():
         tfill = st.number_input("Max fill rate per tank (t/h)", 500.0, 10_000.0, 3_000.0, 100.0)
         tpar = st.number_input("Tanks receiving at the same time", 1, 4, 2)
         boost = st.number_input("Shore booster capacity added (t/h)", 0.0, 5_000.0, 0.0, 100.0)
-    with st.expander("Other assumptions (previously hidden)"):
-        e1, e2, e3, e4 = st.columns(4)
-        prep_h = e1.number_input("Hose connection & sampling (h)", 0.0, 12.0, 3.0, 0.5)
-        post_h = e2.number_input("End of pumping → hoses off (h)", 0.0, 12.0, 2.0, 0.5)
-        slow_h = e3.number_input("Slow filling per new tank (h)", 0.0, 4.0, 0.5, 0.25)
-        slow_f = e4.number_input("Slow-fill speed (share of full)", 0.0, 1.0, 0.3, 0.05)
+    prep_h, post_h, slow_h, slow_f = 3.0, 2.0, 0.5, 0.3   # hose connection & sampling, end of pumping to hoses off, slow fill
     use_ops = st.checkbox(f"Include operations' shore receiving figure ({shore:,.0f} t/h from the sidebar) as a link", True)
 
     def calc(wait_h):
@@ -1094,14 +1206,14 @@ def page_history():
              "compare vessel classes, load ports and contract types.",
              "**Prediction method:** shows which past visits resemble the incoming ship (history-based mode) and what the "
              "ML odds models predict.", "**Back-test:** forecasts later ships using only earlier ones and compares with what happened.",
-             "**Forecast log:** download each forecast and fill in the actual penalty after the ship sails."],
+             "**Forecast log:** each forecast is saved on the 📒 Forecast log screen; actuals entered there prove accuracy month by month."],
             [("HISTORY: SYNTHETIC" if not (v_b or e_b) else "HISTORY: UPLOADED", "synthetic" if not (v_b or e_b) else "actual")])
     try:
         vv, a, problems = history_bundle(v_b, e_b, json.dumps(ctrl_override, sort_keys=True))
     except ValueError as e:
         st.error(f"History could not be analysed: {e}")
         return
-    t1, t2, t3, t4 = st.tabs(["Recurring bottlenecks", "Comparisons", "Prediction method & back-test", "Forecast log & accuracy"])
+    t1, t2, t3, t4 = st.tabs(["Recurring bottlenecks", "Comparisons", "Prediction method & back-test", "Improving accuracy"])
     with t1:
         grp = a[a.dem_inr > 0].groupby("group").agg(dem_inr=("dem_inr", "sum"), calls=("voyage_id", "nunique")).reset_index()
         grp["share"] = grp.dem_inr / grp.dem_inr.sum()
@@ -1172,16 +1284,7 @@ def page_history():
             st.caption("On the bundled synthetic history the fixed assumptions are the data's own generator, so they score about "
                        "as well as resampling; real timesheets are needed to tell the methods apart.")
     with t4:
-        with perf.stage("engine"):
-            r = mc_risk(plan, base_p, n)
-        log = pd.DataFrame([{"forecast_made": datetime.now().strftime("%Y-%m-%d %H:%M"), "app_version": VERSION,
-                             "vessel_id": vessel_id or "(not entered)", "vessel_class": vclass, "eta": eta_dt.strftime("%Y-%m-%d %H:%M"),
-                             "cargo_t": cargo, "delay_source": DELAY_SRC, "tank_readiness": TANK_SRC, "replays": n,
-                             "p_demurrage": round(r["p_demurrage"], 3), "expected_inr_lakh": round(r["e_dem_usd"] * FX / 1e5, 2),
-                             "bad_case_inr_lakh": round(r["p90_dem_usd"] * FX / 1e5, 2), "actual_inr_lakh": "", "notes": ""}])
-        table(log)
-        st.download_button("⬇ Download this forecast (CSV)", log.to_csv(index=False), "forecast_log_row.csv", "text/csv")
-        st.caption("Append each row to one log file and fill in the actual penalty after the ship sails.")
+        st.caption("Forecasts and their actual outcomes are kept on the 📒 Forecast log screen, which scores accuracy month by month.")
         ui.section("Best ways to improve accuracy, most important first")
         st.markdown("""
 1. **Clean data.** Tag every delay in every past timesheet with a consistent cause code and start and end times. *In this app: upload past voyages and delay events in the sidebar.*
@@ -1193,16 +1296,112 @@ def page_history():
 """)
 
 
+# ======================================================================== 11. FORECAST LOG
+def page_log():
+    ui.page("📒", "Forecast log", "Do the forecasts come true? Proof month by month, on our own ships.",
+            ["Save a forecast from **Next-ship risk** (button under the headline figures) or below - ideally at 7 days, "
+             "48 h, 24 h, at the ready notice and at berthing.",
+             "After the ship sails, type the **validated demurrage** (₹ lakh, 0 if none) in the table and press Save.",
+             "Accuracy is scored per month of arrival against a **naive rule** (the share of ships that paid in earlier "
+             "months). Skill above 0 means the app beats the naive rule; P90 coverage near 90% means the bad-case figures are honest.",
+             f"Stored in `{os.path.relpath(LOG_PATH, ROOT) if LOG_PATH.startswith(ROOT) else LOG_PATH}`. On Streamlit Cloud the "
+             "disk is wiped on restart: download the CSV regularly, or set FORECAST_LOG_PATH to persistent storage."],
+            [("USER INPUT", "input"), ("CALCULATED", "calculated")])
+    try:
+        df = FL.load(LOG_PATH)
+    except Exception as e:
+        st.error(f"The forecast log could not be opened ({e}).")
+        return
+    with st.container(border=True):
+        st.markdown(f"**Current forecast** · {ship_line()}")
+        log_button(mc_risk(plan, base_p, n), "log")
+    if df["synthetic"].eq(1).any():
+        st.warning("The log contains SYNTHETIC demonstration rows (notes = 'SYNTHETIC DEMO'). They show how the "
+                   "screen works and say nothing about real accuracy. Remove them before reporting.")
+    ui.section("Accuracy month by month")
+    c1, c2 = st.columns([1.2, 1])
+    which = c1.selectbox("Which forecast per ship to score", ["latest"] + FL.STAGES,
+                         format_func=lambda x: "Latest forecast before arrival" if x == "latest" else x)
+    excl = c2.checkbox("Leave out SYNTHETIC demo rows", True)
+    d = FL.closed(df[df["synthetic"].eq(0)] if excl else df, which)
+    if d.empty:
+        ui.insight("No closed forecasts yet: accuracy appears once actual penalties are entered for ships that have "
+                   "sailed. Nothing is estimated or filled in for you.", "info")
+    else:
+        o = FL.overall(d)
+        sk = 1 - o["brier"] / o["brier_naive"] if o["brier_naive"] > 0 else float("nan")
+        ui.kpis([ui.kpi("Ships scored", f"{o['ships']}", f"over {o['months']} month(s)", "info"),
+                 ui.kpi("Chance of penalty: Brier", f"{o['brier']:.3f}", f"naive rule {o['brier_naive']:.3f} · lower is better",
+                        "good" if o["brier"] < o["brier_naive"] else "bad"),
+                 ui.kpi("Skill vs naive", f"{sk:+.0%}" if sk == sk else "-", "> 0 = better than the naive rule",
+                        "good" if sk > 0 else "bad"),
+                 ui.kpi("Average rupee error", ui.lakh(o["mae"] * 1e5), "per ship, expected vs actual", "neutral"),
+                 ui.kpi("Within bad case (P90)", f"{o['coverage']:.0%}" if o["coverage"] == o["coverage"] else "-",
+                        "about 90% if ranges are honest", "neutral")])
+        m = FL.monthly(d)
+        import altair as alt
+        long = m.melt(id_vars="Month", value_vars=["Brier (app)", "Brier (naive)"], var_name="Method", value_name="Brier")
+        ch = alt.Chart(long, title="Brier score by month (lower is better)").mark_line(point=True).encode(
+            x=alt.X("Month:N", title=None), y=alt.Y("Brier:Q"),
+            color=alt.Color("Method:N", scale=alt.Scale(range=[ui.TEAL, "#9aa4b2"])))
+        cc1, cc2 = st.columns([1.4, 1])
+        with cc1:
+            chart(ui._base(ch, 260))
+        with cc2:
+            cal = FL.calibration(d)
+            st.markdown("**Do the risk bands come true?**")
+            table(cal.round(2))
+            st.caption("For honest forecasts the actual share paid sits close to the forecast chance in each band.")
+        table(m.round(3))
+    ui.section("Log entries", "Enter actual penalties here; Save writes them to the log.")
+    ed = st.data_editor(df, hide_index=True, width="stretch", key="log_ed", num_rows="dynamic",
+                        disabled=[c for c in FL.COLUMNS if c not in ("actual_inr_lakh", "notes", "stage", "vessel_id")],
+                        column_config={"actual_inr_lakh": st.column_config.NumberColumn("Actual penalty (₹ lakh)", min_value=0.0),
+                                       "p_demurrage": st.column_config.NumberColumn("Chance of penalty", format="%.2f"),
+                                       "stage": st.column_config.SelectboxColumn("Stage", options=FL.STAGES)})
+    b1, b2, b3, b4 = st.columns(4)
+    if b1.button("💾 Save changes", type="primary"):
+        FL.save_all(LOG_PATH, ed)
+        st.rerun()
+    b2.download_button("⬇ Download log (CSV)", df.to_csv(index=False), "forecast_log.csv", "text/csv")
+    up = b3.file_uploader("Import a log CSV (merges by log_id)", type="csv", key="log_up", label_visibility="collapsed")
+    if up is not None and ss.get("log_up_done") != up.file_id:
+        k = FL.merge(LOG_PATH, pd.read_csv(up))
+        ss["log_up_done"] = up.file_id
+        st.success(f"{k} rows imported.")
+        st.rerun()
+    with b4.popover("Demo rows"):
+        st.caption("Fills the log with SYNTHETIC forecasts and outcomes from the bundled history back-test (about a "
+                   "minute), so the screen can be shown before real ships are logged. Labelled and removable.")
+        if st.button("Add SYNTHETIC demo rows"):
+            with perf.stage("engine"):
+                _, det = run_backtest(None, None, 200)
+                _, vv_, _ = load_history(None, None)
+            vv_ = vv_.set_index("voyage_id")
+            rows = []
+            for r_ in det.itertuples():
+                v_ = vv_.loc[r_.voyage_id]
+                rows.append(dict(forecast_made="", stage="48 h before arrival", app_version=VERSION, vessel_id=str(r_.voyage_id),
+                                 vessel_class=v_.get("vessel_type", ""), eta=pd.Timestamp(v_["actual_arrival"]).strftime("%Y-%m-%d %H:%M"),
+                                 delay_source="historical resampling (back-test)", p_demurrage=r_.hist_p,
+                                 expected_inr_lakh=r_.hist_inr_lakh, actual_inr_lakh=r_.actual_inr_lakh,
+                                 notes="SYNTHETIC DEMO", synthetic=1))
+            FL.merge(LOG_PATH, pd.DataFrame(rows))
+            st.rerun()
+        if st.button("Remove demo rows"):
+            FL.save_all(LOG_PATH, df[df["synthetic"].eq(0)])
+            st.rerun()
+
+
 # ======================================================================== dispatch
 def page_jd():
-    import marine_page
     marine_page.render(dict(chart=chart, table=table, FX=FX, n=n, vclass=vclass, cargo=cargo, eta_dt=eta_dt,
                             laytime=laytime, rate=rate, window=window, basis=basis))
 
 
 PAGES = {"jd": page_jd, "overview": page_overview, "risk": page_risk, "whatif": page_whatif, "avoid": page_avoid,
          "recommend": page_recommend, "tanks": page_tanks, "rate": page_rate, "laytime": page_laytime,
-         "history": page_history}
+         "history": page_history, "log": page_log}
 PAGES[section]()
 st.markdown(f'<div class="perf" style="margin-top:24px;border-top:1px solid {ui.BORDER};padding-top:8px">'
             f'Crude Demurrage DSS v{VERSION} · release {RELEASE} · prototype on synthetic data and illustrative assumptions - '

@@ -137,7 +137,12 @@ class AISStreamAdapter:
             return False, "Python package 'websockets' is not installed"
         return True, "Key configured"
 
-    def fetch(self, bbox: Tuple[float, float, float, float], seconds: float = 20) -> FetchResult:
+    def fetch_vessel(self, mmsi: str, seconds: float = 30) -> FetchResult:
+        """Positions of one ship anywhere in the world (AISStream MMSI filter). AISStream is a terrestrial
+        network: a ship far out at sea may send nothing in the time allowed - then nothing is returned."""
+        return self.fetch((-90.0, -180.0, 90.0, 180.0), seconds, mmsi=[str(mmsi).strip()])
+
+    def fetch(self, bbox: Tuple[float, float, float, float], seconds: float = 20, mmsi=None) -> FetchResult:
         ok, why = self.available()
         if not ok:
             return FetchResult(False, _empty(), why, self.name)
@@ -150,7 +155,8 @@ class AISStreamAdapter:
             async with websockets.connect(self.URL, open_timeout=10) as ws:
                 await ws.send(json.dumps({"APIKey": secret(self.key_name),
                                           "BoundingBoxes": [[[lat0, lon0], [lat1, lon1]]],
-                                          "FilterMessageTypes": ["PositionReport", "ShipStaticData"]}))
+                                          "FilterMessageTypes": ["PositionReport", "ShipStaticData"],
+                                          **({"FiltersShipMMSI": list(mmsi)} if mmsi else {})}))
                 t_end = time.time() + seconds
                 while time.time() < t_end:
                     try:

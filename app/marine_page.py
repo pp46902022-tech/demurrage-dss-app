@@ -18,7 +18,10 @@ import streamlit as st
 import ui
 
 
-def _refresh_stale_modules(expected: str = "2.2.0"):
+APP_VERSION = "2.3.0"
+
+
+def _refresh_stale_modules(expected: str = APP_VERSION):
     """After a code update Streamlit re-runs this page but may keep older copies of the calculation modules in
     memory (they are only loaded once per server process). If the loaded version is not the expected one, reload
     them in dependency order and clear the result caches."""
@@ -309,22 +312,21 @@ def explain(vrow: dict, run: EN.Run, terminal) -> list:
 
 
 # ===================================================================================== main render
-def render(ctx: Dict):
-    _refresh_stale_modules()
-    st.markdown(CSS, unsafe_allow_html=True)
-    chart, table = ctx["chart"], ctx["table"]
+def _jd_cfg_defaults(ctx) -> dict:
+    return dict(mode="Synthetic demonstration", lead_h=48.0, seed=DEMO_SEED,
+                wx_live=False, n={300: 300, 600: 500}.get(ctx["n"], 900))
+
+
+def prepare(ctx: Dict, mode: str, as_of: datetime, seed: int, wx_live: bool, n: int, quiet: bool = False):
+    """Everything up to and including the queue simulation, shared by this page and the voyage inputs.
+    With quiet=True messages are collected instead of drawn (used from the sidebar)."""
     ss = st.session_state
-    FX = ctx["FX"]
-    ui.page("⚓", "Jawahar Dweep - congestion, berth prediction and demurrage avoidance",
-            "If your vessel arrives at its planned ETA: how long will it wait, which berth, how likely is delay, "
-            "how much demurrage comes from congestion, and what can be done now?",
-            how=["Pick a sub-screen from the bar below. Only the open sub-screen is calculated.",
-                 "Your vessel is the ship entered in the sidebar (class, cargo, ETA, contract).",
-                 "Default data is a SYNTHETIC demonstration terminal. Real data: '⚙️ Data sources & setup' "
-                 "(terminal state upload, AIS keys, verified geofences, berth master).",
-                 "Every number comes from a Monte Carlo replay of the berth queue (many plausible futures), so ranges "
-                 "P10–P90 are shown next to the most likely value (P50)."],
-            pills=[("PREDICTION", "simulated")])
+    msgs = []
+
+    def note(kind, text):
+        msgs.append((kind, text))
+        if not quiet:
+            getattr(st, kind)(text)
     base_t = CFG.load_terminal()
     if "jd_berths" not in ss:
         ss["jd_berths"] = base_t.berths.copy()
@@ -332,24 +334,6 @@ def render(ctx: Dict):
                            policy=ss.get("jd_policy", base_t.unknown_limit_policy),
                            use_priority=ss.get("jd_priority", True)), default=str)
     T = _terminal(tkey)
-
-    # ------------------------------------------------------------------ data mode and as-of
-    with st.container(border=True):
-        c1, c2, c3, c4 = st.columns([1.5, 1.2, 1.0, 1.1])
-        mode = c1.radio("Terminal state from", ["Synthetic demonstration", "Uploaded terminal state", "Live AIS + geofences"],
-                        key="jd_mode", help="Synthetic: generated demo data (labelled). Uploaded: your CSV of berthed / "
-                                           "waiting / expected vessels. Live AIS: positions from a configured provider "
-                                           "classified with your verified geofences.")
-        eta = ctx["eta_dt"]
-        as_of = datetime.combine(c2.date_input("Forecast made at (date)", (eta - timedelta(hours=48)).date(), key="jd_asof_d"),
-                                 c2.time_input("time", (eta - timedelta(hours=48)).time(), key="jd_asof_t"))
-        seed = int(c3.number_input("Demo scenario no.", 1, 999, DEMO_SEED, key="jd_seed",
-                                   help="Synthetic mode only: a different number gives a different synthetic terminal state."))
-        n = {300: 300, 600: 500}.get(ctx["n"], 900)
-        c3.caption(f"{n} replays")
-        wx_live = c4.checkbox("Use live Open-Meteo forecast", value=mode != "Synthetic demonstration", key="jd_wxlive",
-                              help="Keyless public forecast at the configured weather point (needs internet on the server).")
-        c4.caption("Weather point is a Mumbai Port reference coordinate - not verified for the jetties.")
 
     world = _world(as_of.isoformat(), seed, tkey)
     hist = world.history
@@ -361,7 +345,7 @@ def render(ctx: Dict):
             hu["eligible"] = [compat.eligible_berths(r, T) for r in hu.to_dict("records")]
             hist, hist_label = hu, "uploaded port-call history"
         except Exception as e:
-            st.warning(f"Uploaded history could not be used ({e}); synthetic history is used.")
+            note("warning", f"Uploaded history could not be used ({e}); synthetic history is used.")
     hist_key = f"{hist_label}:{len(hist)}:{hist['arrival'].min()}:{hist['arrival'].max()}:{tkey[:200]}:{seed}:{as_of}"
     M = _models(hist_key, hist)
 
@@ -371,7 +355,7 @@ def render(ctx: Dict):
         gs, ais_df = GEO.schematic_demo(), world.ais
     elif mode == "Uploaded terminal state":
         if ss.get("jd_state_upload") is None:
-            st.info("No terminal state uploaded yet. Go to '⚙️ Data sources & setup' > Terminal state, download the "
+            note("info", "No terminal state uploaded yet. Go to '⚙️ Data sources & setup' > Terminal state, download the "
                     "template, fill in the vessels alongside / waiting / expected and upload it. Showing nothing else "
                     "until then - no data is invented.")
         else:
@@ -379,14 +363,14 @@ def render(ctx: Dict):
                 snap = EN.snapshot_from_table(pd.read_csv(io.BytesIO(ss["jd_state_upload"])), as_of, "uploaded terminal state")
                 data_pill = ("USER INPUT", "input")
             except Exception as e:
-                st.error(f"Terminal state file rejected: {e}")
+                note("error", f"Terminal state file rejected: {e}")
         gs = ss.get("jd_geofences")
         ais_df = ss.get("jd_ais", pd.DataFrame())
     else:
         gs = ss.get("jd_geofences")
         ais_df = ss.get("jd_ais", pd.DataFrame())
         if gs is None or ais_df is None or ais_df.empty:
-            st.info("Live mode needs (1) an AIS provider key and a fetch, or an AIS file, and (2) verified geofences "
+            note("info", "Live mode needs (1) an AIS provider key and a fetch, or an AIS file, and (2) verified geofences "
                     "(GeoJSON). Set both up in '⚙️ Data sources & setup'. No positions are shown until then.")
         else:
             stt, _ = TRK.classify_tracks(ais_df, gs)
@@ -401,7 +385,7 @@ def render(ctx: Dict):
         if len(live):
             wx = live
         else:
-            st.caption(f"⚠️ {wx_msg}. " + ("Synthetic weather used." if wx is not None else "Weather closures from climatology only."))
+            note("caption", f"⚠️ {wx_msg}. " + ("Synthetic weather used." if wx is not None else "Weather closures from climatology only."))
     # tide (travels with the weather table so every simulation sees it)
     tc = getattr(T, "tide", None) or {}
     msl_cd = float(ss.get("jd_msl_cd", tc.get("msl_above_cd_m", 2.5)))
@@ -410,7 +394,7 @@ def render(ctx: Dict):
         try:
             tide_tbl = pd.read_csv(io.BytesIO(ss["jd_tide_upload"]))
         except Exception as e:
-            st.warning(f"Tide table could not be read ({e}).")
+            note("warning", f"Tide table could not be read ({e}).")
     ts = TIDE.build(as_of, 288, table=tide_tbl, wx=wx if (wx_live and wx is not None) else None, msl_above_cd_m=msl_cd,
                     synthetic=mode == "Synthetic demonstration")
     if wx is None:
@@ -430,6 +414,77 @@ def render(ctx: Dict):
     if not ss.get("jd_tide_counts", tc.get("awaiting_tide_counts_as_laytime", True)):
         terms["vessel_fault_causes"] = ["VESSEL_PUMP", "VESSEL_OTHER", "AWAITING_TIDE"]   # excluded (weight 0) by rider
     terms_json = json.dumps(terms)
+    focus_json = json.dumps(focus, default=str) if focus else None
+    run, rkey, wx_key = None, None, None
+    if snap is not None:
+        wx_key = f"{wx_msg}:{len(wx)}:{tide_key}"
+        rkey = f"{mode}|{as_of}|{seed}|{tkey}|{hist_key}|{wx_key}|{focus_json}|{n}"
+        run = _run(rkey, snap, tkey, M, wx, focus_json, n, 11, "")
+    return dict(base_t=base_t, tkey=tkey, T=T, world=world, hist=hist, hist_label=hist_label, hist_key=hist_key, M=M,
+                snap=snap, data_pill=data_pill, gs=gs, ais_df=ais_df, wx=wx, wx_msg=wx_msg, ts=ts, focus=focus,
+                terms_json=terms_json, focus_json=focus_json, rkey=rkey, run=run, msgs=msgs, mode=mode, as_of=as_of,
+                seed=seed, n=n)
+
+
+def congestion_feed(ctx: Dict):
+    """Jawahar Dweep forecast for the sidebar ship, using the settings last used on the Jawahar Dweep page
+    (or the defaults). Shares the page's caches, so opening the page afterwards costs nothing extra."""
+    from src import live_feeds as LF
+    ss = st.session_state
+    cfg = {**_jd_cfg_defaults(ctx), **ss.get("jd_cfg", {})}
+    try:
+        as_of = ctx["eta_dt"] - timedelta(hours=float(cfg["lead_h"]))
+        P = prepare(ctx, cfg["mode"], as_of, int(cfg["seed"]), bool(cfg["wx_live"]),
+                    int(cfg["n"]), quiet=True)
+    except Exception as e:
+        return LF.CongestionFeed(False, message=f"Jawahar Dweep forecast failed: {e}"), cfg
+    if P["run"] is None:
+        why = "; ".join(t for _, t in P["msgs"]) or "no terminal state"
+        return LF.CongestionFeed(False, message=f"Jawahar Dweep has no terminal state in '{cfg['mode']}' mode ({why})"), cfg
+    f = LF.congestion_from_run(P["run"])
+    f.source = cfg["mode"]
+    return f, cfg
+
+
+def render(ctx: Dict):
+    _refresh_stale_modules()
+    st.markdown(CSS, unsafe_allow_html=True)
+    chart, table = ctx["chart"], ctx["table"]
+    ss = st.session_state
+    FX = ctx["FX"]
+    ui.page("⚓", "Jawahar Dweep - congestion, berth prediction and demurrage avoidance",
+            "If your vessel arrives at its planned ETA: how long will it wait, which berth, how likely is delay, "
+            "how much demurrage comes from congestion, and what can be done now?",
+            how=["Pick a sub-screen from the bar below. Only the open sub-screen is calculated.",
+                 "Your vessel is the ship entered in the sidebar (class, cargo, ETA, contract).",
+                 "Default data is a SYNTHETIC demonstration terminal. Real data: '⚙️ Data sources & setup' "
+                 "(terminal state upload, AIS keys, verified geofences, berth master).",
+                 "Every number comes from a Monte Carlo replay of the berth queue (many plausible futures), so ranges "
+                 "P10–P90 are shown next to the most likely value (P50)."],
+            pills=[("PREDICTION", "simulated")])
+    # ------------------------------------------------------------------ data mode and as-of
+    with st.container(border=True):
+        c1, c2, c3, c4 = st.columns([1.5, 1.2, 1.0, 1.1])
+        mode = c1.radio("Terminal state from", ["Synthetic demonstration", "Uploaded terminal state", "Live AIS + geofences"],
+                        key="jd_mode", help="Synthetic: generated demo data (labelled). Uploaded: your CSV of berthed / "
+                                           "waiting / expected vessels. Live AIS: positions from a configured provider "
+                                           "classified with your verified geofences.")
+        eta = ctx["eta_dt"]
+        as_of = datetime.combine(c2.date_input("Forecast made at (date)", (eta - timedelta(hours=48)).date(), key="jd_asof_d"),
+                                 c2.time_input("time", (eta - timedelta(hours=48)).time(), key="jd_asof_t"))
+        seed = int(c3.number_input("Demo scenario no.", 1, 999, DEMO_SEED, key="jd_seed",
+                                   help="Synthetic mode only: a different number gives a different synthetic terminal state."))
+        n = {300: 300, 600: 500}.get(ctx["n"], 900)
+        c3.caption(f"{n} replays")
+        wx_live = c4.checkbox("Use live Open-Meteo forecast", value=mode != "Synthetic demonstration", key="jd_wxlive",
+                              help="Keyless public forecast at the configured weather point (needs internet on the server).")
+        c4.caption("Weather point is a Mumbai Port reference coordinate - not verified for the jetties.")
+
+    ss["jd_cfg"] = dict(mode=mode, lead_h=(eta - as_of).total_seconds() / 3600, seed=seed, wx_live=wx_live, n=n)
+    P = prepare(ctx, mode, as_of, seed, wx_live, n)
+    base_t, tkey, T, world, hist, hist_label, hist_key, M = (P[k] for k in ("base_t", "tkey", "T", "world", "hist", "hist_label", "hist_key", "M"))
+    snap, data_pill, gs, ais_df, wx, wx_msg, ts, focus, terms_json = (P[k] for k in ("snap", "data_pill", "gs", "ais_df", "wx", "wx_msg", "ts", "focus", "terms_json"))
+    tc = getattr(T, "tide", None) or {}
     sub = st.radio("Sub-screen", list(SUBS.values()), horizontal=True, label_visibility="collapsed", key="jd_tab")
     key_sub = [k for k, v in SUBS.items() if v == sub][0]
     if key_sub == "setup":
@@ -439,10 +494,7 @@ def render(ctx: Dict):
             return render_perf(ctx, T, ss, M, hist, hist_label, None, None, None, tkey, hist_key, gs, ais_df, world, mode,
                                None, as_of)
         return
-    focus_json = json.dumps(focus, default=str) if focus else None
-    wx_key = f"{wx_msg}:{len(wx)}:{tide_key}"
-    rkey = f"{mode}|{as_of}|{seed}|{tkey}|{hist_key}|{wx_key}|{focus_json}|{n}"
-    run = _run(rkey, snap, tkey, M, wx, focus_json, n, 11, "")
+    focus_json, rkey, run = P["focus_json"], P["rkey"], P["run"]
     hs, fw = _jci_fit(hist_key, hist, tkey)
     W = fw["data"] if fw.get("chosen") == "data" else fw["expert"]
     hist_wait = {b: float(hist[hist["berth_id"] == b]["wait_h"].mean()) for b in T.berth_ids}

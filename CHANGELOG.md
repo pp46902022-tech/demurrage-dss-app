@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.3.0 — 2026-12-22
+
+### Added — live voyage inputs and proof of accuracy
+* **Congestion index from the Jawahar Dweep forecast.** Sidebar "Congestion index from: Jawahar Dweep forecast
+  (auto)" (default) replaces the hand-set slider. The sidebar ship's expected berth-availability wait in the
+  Jawahar Dweep queue simulation (berth occupied + no compatible berth + outage + hold) is converted into the
+  next-ship index so both screens expect the same berth wait (`src/live_feeds.py`). Weather, tide, pilot and
+  document waits are left out to avoid double counting. Uses the settings last used on the Jawahar Dweep screen and
+  shares its caches. Manual remains available.
+* **Live AIS position and ETA of the incoming ship.** Sidebar "MMSI / IMO for live tracking": looked up in the AIS
+  positions loaded on Jawahar Dweep > Data sources, or fetched for that MMSI alone from AISStream
+  (`AISStreamAdapter.fetch_vessel`, needs `AISSTREAM_API_KEY`). Shows position, age and FRESH / STALE. ETA from
+  distance to a VERIFIED anchorage geofence at the reported speed, otherwise the ETA reported in the AIS message;
+  converted from UTC to port time. Only a FRESH position can drive the ETA automatically.
+* **Tank levels and crude plan from plant systems.** `PLANT_GAUGING_SOURCE` and `PIMS_PLAN_SOURCE` (URL or file path,
+  CSV or JSON, optional `PLANT_API_TOKEN`) feed the tank planner behind Auto tank readiness, refreshed every 15
+  minutes, with a STALE flag (`PLANT_STALE_AFTER_MIN`). Not configured = nothing is read or claimed.
+* **📒 Forecast log screen.** Save forecasts (stage, inputs, chance, expected, P50, P90) from Next-ship risk or the log
+  screen; enter validated actuals; accuracy by month of arrival: Brier score vs a naive rule without look-ahead,
+  skill, rupee error, P90 coverage and a risk-band calibration table. SQLite (`FORECAST_LOG_PATH`), CSV
+  download / import, optional labelled SYNTHETIC demo rows from the back-test.
+
+### Removed / renamed (on request)
+* Sidebar: the rule-of-thumb option under Tank readiness.
+* Next-ship risk: "Bad case (1 in 10 worse)" and "Counted while waiting" cards, "Spread of the penalty" chart.
+  "Penalty removed if each cause is fixed alone" renamed "Individual contribution to penalty".
+* Tank plan: rule-of-thumb wait card and comparison, "Used in simulations" card, "Results by draw-rate case",
+  "Whole programme: rule of thumb vs optimiser" (replaced by the optimiser plan summary), rule-of-thumb
+  allocation table, tank crude families list, the How-to expander and the SYNTHETIC EXAMPLE label (the banner still
+  marks bundled synthetic data).
+* Discharge rate: "Other assumptions" expander (values kept at their defaults: 3 h hose connection, 2 h to hoses off,
+  0.5 h slow fill per tank at 30% speed).
+* History & accuracy: forecast-log tab moved to the new Forecast log screen.
+
 ## 2.2.0 — 2026-12-21
 
 ### Added — tide prediction and its demurrage effect (Jawahar Dweep)

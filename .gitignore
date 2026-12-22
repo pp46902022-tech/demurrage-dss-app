@@ -4,3 +4,4 @@ __pycache__/
 .venv/
 outputs/marine.sqlite
 .streamlit/secrets.toml
+outputs/forecast_log.sqlite

@@ -32,13 +32,13 @@ def _radio(at, label):
 def test_every_screen_every_mode():
     times = {}
     for delay in ["Fixed assumptions", "Historical resampling, ML-matched", "ML-predicted odds"]:
-        for ready in ["Auto: optimiser's tank plan (recommended)", "Auto: rule-of-thumb tank plan", "Manual"]:
+        for ready in ["Auto: optimiser's tank plan (recommended)", "Manual"]:
             at = _app()
             _radio(at, "Where the delays in each replay come from").set_value(delay)
             _radio(at, "Tank readiness").set_value(ready)
             at.run()
             for sec in ["Overview", "Next-ship risk", "What-if", "Fix values", "Recommendation", "Tank plan",
-                        "Discharge rate", "Laytime", "History"]:
+                        "Discharge rate", "Laytime", "History", "Forecast log"]:
                 times[(delay[:8], ready[:10], sec)] = _go(at, sec)
     worst = max(times.values())
     print(f"screens run: {len(times)}, slowest {worst:.1f}s")

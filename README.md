@@ -10,8 +10,15 @@ streamlit run app/streamlit_app.py          # opens http://localhost:8501
 Deploy on Streamlit Community Cloud: push this folder to GitHub, then create an app with main file
 `app/streamlit_app.py`. `.streamlit/config.toml` carries the theme. Python 3.10+.
 
-Screens: Overview · Next-ship risk · What-if · Fix values · Recommendation · Tank plan · Discharge rate ·
-Laytime & bill check · History & accuracy. Deep link to a screen with `?section=overview|risk|whatif|avoid|recommend|tanks|rate|laytime|history`.
+Screens: Jawahar Dweep congestion · Overview · Next-ship risk · What-if · Fix values · Recommendation · Tank plan ·
+Discharge rate · Laytime & bill check · History & accuracy · Forecast log. Deep link to a screen with
+`?section=jd|overview|risk|whatif|avoid|recommend|tanks|rate|laytime|history|log`.
+
+v2.3.0 live inputs (all optional, configured in Streamlit secrets - see `.streamlit/secrets.toml.example`):
+the congestion index comes from the Jawahar Dweep forecast; the incoming ship's ETA can follow its live AIS
+position (MMSI in the sidebar); tank levels and the crude plan can come from plant feeds
+(`PLANT_GAUGING_SOURCE`, `PIMS_PLAN_SOURCE`); forecasts and actual outcomes are kept in the Forecast log
+(`FORECAST_LOG_PATH`), which scores accuracy month by month.
 
 Documentation: `docs/GAP_ASSESSMENT.md`, `docs/PERFORMANCE.md`, `CHANGELOG.md`, and the separate Word user guide
 and PowerPoint delivered with this release.
