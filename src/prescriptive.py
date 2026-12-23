@@ -33,7 +33,50 @@ def _run_one(plan: VoyagePlan, p: A.OpsParams, rng) -> dict:
     return dict(turnaround_h=(sof.hoses_disconnected - sof.arrival_anchorage) / H,
                 countable_h=r.laytime_used_h + r.demurrage_h, dem_h=r.demurrage_h,
                 dem_usd=r.demurrage_usd, overrun=int(r.demurrage_h > 0),
-                prewait_countable_h=r.counted_before_allfast_h)
+                prewait_countable_h=r.counted_before_allfast_h,
+                wait_h=(sof.all_fast - sof.arrival_anchorage) / H,                       # waiting before berthing
+                berth_delay_h=max(0.0, (sof.all_fast - plan.eta) / H),                  # berthing later than planned ETA
+                discharge_h=(sof.discharge_completed - sof.discharge_commenced) / H,     # pumping start to end
+                berth_h=(sof.hoses_disconnected - sof.all_fast) / H,
+                delay_h=_delay_hours(sof))
+
+
+def _delay_hours(sof) -> float:
+    """Total voyage-related delay: union of all non-baseline delay intervals plus unexplained anchorage
+    waiting (arrival to all fast, less shifting), without double counting overlaps."""
+    from src.laytime_engine import BASELINE_CAUSES
+    ivs = sorted((iv.start, iv.end) for iv in sof.intervals
+                 if iv.cause not in BASELINE_CAUSES and iv.cause != "SHIFTING_ANCH_TO_BERTH" and iv.end > iv.start)
+    ivs.append((sof.arrival_anchorage, sof.all_fast))
+    ivs.sort()
+    tot, cur_s, cur_e = 0.0, None, None
+    for a, b in ivs:
+        if cur_e is None or a > cur_e:
+            if cur_e is not None:
+                tot += (cur_e - cur_s) / H
+            cur_s, cur_e = a, b
+        else:
+            cur_e = max(cur_e, b)
+    if cur_e is not None:
+        tot += (cur_e - cur_s) / H
+    shift = sum((iv.end - iv.start) / H for iv in sof.intervals if iv.cause == "SHIFTING_ANCH_TO_BERTH")
+    return max(0.0, tot - shift)
+
+
+RANGE_FIELDS = {"dem_usd": "Demurrage (USD)", "wait_h": "Waiting before berthing (h)",
+                "berth_delay_h": "Berthing delay vs planned ETA (h)",
+                "discharge_h": "Discharge duration (h)", "delay_h": "Total voyage-related delay (h)",
+                "turnaround_h": "Time in port (h)"}
+
+
+def ranges(d: pd.DataFrame) -> pd.DataFrame:
+    """P10 / P50 / P90 of each quantity across the replays (model ranges, before any calibration)."""
+    rows = []
+    for k, lbl in RANGE_FIELDS.items():
+        if k in d:
+            q = d[k].quantile([0.1, 0.5, 0.9]).to_numpy()
+            rows.append(dict(key=k, quantity=lbl, p10=q[0], p50=q[1], p90=q[2], mean=float(d[k].mean())))
+    return pd.DataFrame(rows)
 
 
 # ---------------------------------------------------------------------------------
@@ -143,7 +186,8 @@ def mc_risk(plan: VoyagePlan, p: A.OpsParams = A.BASELINE, n: int = 1000, seed: 
     out = dict(p_demurrage=d.overrun.mean(), e_dem_usd=d.dem_usd.mean(),
                p50_dem_usd=d.dem_usd.quantile(0.5), p90_dem_usd=d.dem_usd.quantile(0.9),
                e_turnaround_h=d.turnaround_h.mean(), e_countable_h=d.countable_h.mean(),
-               e_dem_h=d.dem_h.mean(), e_prewait_countable_h=d.prewait_countable_h.mean(), samples=d)
+               e_dem_h=d.dem_h.mean(), e_prewait_countable_h=d.prewait_countable_h.mean(), samples=d,
+               p10_dem_usd=d.dem_usd.quantile(0.1), ranges=ranges(d))
     MC_STATS["misses"] += 1
     MC_STATS["seconds"] += _time.perf_counter() - t0
     _MC_CACHE[key] = out

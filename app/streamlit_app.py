@@ -22,19 +22,34 @@ import streamlit as st
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import importlib  # noqa: E402
+import src as _src_pkg  # noqa: E402
+if getattr(_src_pkg, "APP_VERSION", None) != "2.4.0":        # stale calculation modules after an update: reload in order
+    for _m in ["src", "src.assumptions", "src.laytime_engine", "src.voyage_model", "src.history_resampling",
+               "src.prescriptive", "src.predictive", "src.ml_inputs", "src.discharge_rate", "src.ullage_optimizer",
+               "src.tank_readiness", "src.live_feeds", "src.forecast_log", "app_core"]:
+        if _m in sys.modules:
+            importlib.reload(sys.modules[_m])
+    st.cache_data.clear()
+    st.cache_resource.clear()
 from app_core import (make_plan, ops_from_inputs, risk, driver_contributions, whatif, decide, sensitivity,
                       INTERVENTION_COST, confidence, validate_sof)
 from perf import Perf
-import importlib
 import marine_page  # noqa: E402  (also reloads stale src.marine modules after an update)
-if getattr(marine_page, "APP_VERSION", None) != "2.3.0":     # server kept an older copy of this page module
+if getattr(marine_page, "APP_VERSION", None) != "2.4.0":     # server kept an older copy of this page module
     marine_page = importlib.reload(marine_page)
+import ops_pages  # noqa: E402
+if getattr(ops_pages, "APP_VERSION", None) != "2.4.0":
+    ops_pages = importlib.reload(ops_pages)
 import ui
 from src import assumptions as A
 from src import history_analytics as HA
 from src import history_resampling as HR
 from src import ml_inputs as ML
+from src import alerts as AL
+from src import contract_store as CS
 from src import forecast_log as FL
+from src import sap_export as SAP
 from src import live_feeds as LF
 from src import tank_readiness as TR
 from src.avoidance import voyage_simulator, BERTH_WINDOWS, LEVER_COST_INR, make_params, lever_cost
@@ -43,8 +58,9 @@ from src.laytime_engine import ContractTerms, VoyageSOF, Interval, calculate, la
 from src.prescriptive import MC_STATS, mc_risk
 from src.ullage_optimizer import UllageCase, optimise, greedy_baseline, demo_case, GRADES, GRADE_NAME
 
-VERSION, RELEASE = "2.3.0", "2026-12-22"
+VERSION, RELEASE = "2.4.0", "2026-12-23"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONTRACT_PATH = CS.default_path(ROOT)
 DATA_DIR = os.path.join(ROOT, "data")
 OUT_DIR = os.path.join(ROOT, "outputs")
 FX = A.INR_PER_USD
@@ -189,7 +205,8 @@ def live_eta_box():
 SECTIONS = {"jd": "⚓ Jawahar Dweep congestion", "overview": "📊 Overview", "risk": "🎯 Next-ship risk", "whatif": "🔧 What-if",
             "avoid": "💰 Fix values", "recommend": "✅ Recommendation", "tanks": "🛢️ Tank plan",
             "rate": "⏱️ Discharge rate", "laytime": "🧾 Laytime & bill check", "history": "📈 History & accuracy",
-            "log": "📒 Forecast log"}
+            "log": "📒 Forecast log", "ready": "🎯 Voyage readiness", "alerts": "🔔 Alerts", "clock": "⏱️ Demurrage clock",
+            "contract": "📄 Contract intelligence", "calib": "🎚️ Calibration"}
 SECTION_KEYS = list(SECTIONS)
 
 with perf.stage("inputs"):
@@ -207,15 +224,35 @@ with perf.stage("inputs"):
             tm = st.time_input("ETA time", key="eta_t")
             vpump = st.number_input("Ship's demonstrated pump rate (t/h)", 2_000, 9_000, int(cargo / 22), 100,
                                     help="From the ship's questionnaire (Q88) or its previous calls. Unloading can never be faster.")
+            vessel_name = st.text_input("Vessel name (optional)", "", key="v_name")
             vessel_id = st.text_input("Vessel ID (optional)", "",
                                       help="If this ship has called before, its own past pump breakdowns weigh 5x in history-based mode.")
         with st.expander("📄 Contract", expanded=True):
             basis = st.radio("Purchase basis", ["FOB", "CFR"], horizontal=True,
                              help="FOB = refinery hired the ship (charter-party rules). CFR = seller delivered (purchase-contract rules).")
-            laytime = st.number_input("Free time to unload, laytime (h)", 12.0, 96.0, 36.0, 0.5)
-            rate = st.number_input("Demurrage rate (USD/day)", 10_000, 150_000, 45_000, 500)
+            try:
+                act_c = CS.active_contracts(CONTRACT_PATH)
+            except Exception:
+                act_c = pd.DataFrame()
+            c_opts = [f"Approved contract {r_.contract_ref} (v{r_.version})" for r_ in act_c.itertuples()] + ["Typed below"]
+            csrc = st.radio("Contract terms from", c_opts, key="c_src",
+                            help="Approved contracts come from the Contract intelligence screen.") if len(act_c) else "Typed below"
+            terms_override, contract_label = None, "typed in the sidebar"
+            if not csrc.startswith("Typed"):
+                crow = act_c.iloc[c_opts.index(csrc)]
+                terms_override = {k_: (tuple(v_) if isinstance(v_, list) else v_) for k_, v_ in json.loads(crow.terms).items()}
+                contract_label = f"approved contract {crow.contract_ref} v{crow.version}"
+            to_ = terms_override or {}
+            laytime = st.number_input("Free time to unload, laytime (h)", 12.0, 200.0, float(to_.get("laytime_allowed_h", 36.0)), 0.5,
+                                      disabled="laytime_allowed_h" in to_)
+            rate = st.number_input("Demurrage rate (USD/day)", 10_000, 200_000, int(to_.get("demurrage_rate_usd_day", 45_000)), 500,
+                                   disabled="demurrage_rate_usd_day" in to_)
             st.caption(f"= {ui.lakh(rate * FX)} per day · {ui.lakh(rate * FX / 24, 2)} per hour at ₹{FX:.0f}/USD (assumption)")
-            window = st.checkbox("Ready notice (NOR) only counts 06:00–18:00", value=(basis == "FOB"))
+            window = st.checkbox("Ready notice (NOR) only counts 06:00–18:00",
+                                 value=bool(to_["nor_tender_window"]) if "nor_tender_window" in to_ else (basis == "FOB"),
+                                 disabled="nor_tender_window" in to_)
+            if terms_override:
+                st.caption("🔒 From the " + contract_label + ": " + ", ".join(sorted(to_)))
         with st.expander("⚓ Port and refinery status", expanded=True):
             cong_mode = st.radio("Congestion index from", ["Jawahar Dweep forecast (auto)", "Manual"],
                                  help="Auto: the Jawahar Dweep berth-queue forecast for this ship sets the index, so both "
@@ -359,7 +396,8 @@ with perf.stage("inputs"):
             else:
                 queue = 1.0
                 st.warning(f"{cong.message}. Index 1.0 (normal) is used; choose Manual to set it.")
-    plan = make_plan(vclass, cargo, eta_dt, basis, laytime, rate, window, queue, ullage_tight, vpump)
+    plan = make_plan(vclass, cargo, eta_dt, basis, laytime, rate, window, queue, ullage_tight, vpump,
+                     terms_override=terms_override)
 
     models, n_hist = None, 0
     odds_base = A.BASELINE
@@ -419,6 +457,7 @@ def sim(p, runs=None, pl=None):
 
 # ======================================================================== forecast log helpers
 LOG_PATH = FL.default_path(ROOT)
+ALERT_PATH = AL.default_path(ROOT)
 
 
 def _forecast_row(r, stage):
@@ -429,7 +468,11 @@ def _forecast_row(r, stage):
                 congestion_source="Jawahar Dweep forecast" + (" (SYNTHETIC terminal)" if cong and cong.source.startswith("Synthetic") else "")
                 if (cong is not None and cong.ok) else "manual", delay_source=DELAY_SRC, tank_readiness=TANK_SRC, replays=n,
                 p_demurrage=round(r["p_demurrage"], 4), expected_inr_lakh=round(r["e_dem_usd"] * FX / 1e5, 3),
+                p_demurrage_calibrated=ops_pages.calibrator(OPS)[0].apply(r["p_demurrage"], vclass) if "OPS" in globals() else None,
+                p10_inr_lakh=round(r["p10_dem_usd"] * FX / 1e5, 3),
                 p50_inr_lakh=round(r["p50_dem_usd"] * FX / 1e5, 3), p90_inr_lakh=round(r["p90_dem_usd"] * FX / 1e5, 3),
+                **{f"{k_}_{q_}": round(float(r["ranges"].set_index("key").loc[k_, q_]), 2)
+                   for k_ in ("wait_h", "discharge_h", "delay_h") for q_ in ("p10", "p50", "p90")},
                 actual_inr_lakh=None, notes="", synthetic=0)
 
 
@@ -588,6 +631,17 @@ def page_risk():
              ui.kpi("Counted by the contract", f"{r['e_countable_h']:.1f} h", "after exclusions and half-rate time", "neutral"),
              ui.kpi("On penalty", f"{r['e_dem_h']:.1f} h", "expected hours beyond free time", "neutral")])
     log_button(r, "risk")
+    cal_, conf_, _ = ops_pages.calibrator(OPS)
+    pc_ = cal_.apply(r["p_demurrage"], vclass)
+    rg_ = r["ranges"].copy()
+    rg_.loc[rg_.key == "dem_usd", ["p10", "p50", "p90"]] *= FX / 1e5
+    rg_["quantity"] = rg_.quantity.str.replace("(USD)", "(₹ lakh)", regex=False)
+    with st.expander("Prediction ranges (P10 / P50 / P90) and probability calibration", expanded=False):
+        table(rg_[["quantity", "p10", "p50", "p90"]].rename(columns={"quantity": "Quantity", "p10": "P10", "p50": "P50", "p90": "P90"})
+              .style.format({"P10": "{:,.1f}", "P50": "{:,.1f}", "P90": "{:,.1f}"}))
+        st.caption(("Chance of a penalty after calibration on settled voyages: " f"**{pc_:.0%}** ({cal_.method}, {cal_.n} voyages)")
+                   if pc_ is not None else
+                   f"The chance shown is a MODEL probability, not yet calibrated on real outcomes ({cal_.message}) - see 🎚️ Calibration.")
     with perf.stage("engine"):
         dc = driver_contributions(plan, base_p, max(300, n // 2))
     dc["₹ lakh"] = dc.e_dem_removed_usd * FX / 1e5
@@ -1126,6 +1180,21 @@ def page_laytime():
                           commence_rule=rule, nor_tender_window=(6, 18) if nwin else None, nor_requires_free_pratique=fpreq,
                           despatch_rate_usd_day=desp, half_rate_causes=tuple(half), half_rate_applies_on_demurrage=half_dem,
                           shifting_on_demurrage=shift_rule, pumping_warranty_h=warranty or None, time_bar_days=tbar or None)
+    bill_contract = "typed on this screen"
+    try:
+        act_b = CS.active_contracts(CONTRACT_PATH)
+    except Exception:
+        act_b = pd.DataFrame()
+    if len(act_b):
+        bc = st.selectbox("Verify the bill against", ["Terms typed on this screen"] +
+                          [f"Approved contract {r_.contract_ref} (v{r_.version})" for r_ in act_b.itertuples()], key="bill_ctr",
+                          index=1, help="Approved contracts come from the Contract intelligence screen; their values replace the typed ones.")
+        if not bc.startswith("Terms"):
+            row_b = act_b.iloc[[f"Approved contract {r_.contract_ref} (v{r_.version})" for r_ in act_b.itertuples()].index(bc)]
+            ov = {k_: (tuple(v_) if isinstance(v_, list) else v_) for k_, v_ in json.loads(row_b.terms).items()}
+            terms = replace(terms, **{k_: v_ for k_, v_ in ov.items() if k_ in ContractTerms.__dataclass_fields__})
+            bill_contract = f"approved contract {row_b.contract_ref} v{row_b.version}"
+            st.caption(f"🔒 Using {bill_contract}: " + ", ".join(sorted(ov)))
     try:
         with perf.stage("engine"):
             res = calculate(sof, terms)
@@ -1149,7 +1218,9 @@ def page_laytime():
              ui.kpi("Despatch earned", f"USD {res.despatch_usd:,.0f}", "if contracted", "good" if res.despatch_usd else "neutral")])
     if res.claimed_usd and (res.claim_variance_usd or 0) > 1000:
         ui.insight(f"The bill is overstated: USD {res.claimed_usd:,.0f} billed against USD {res.demurrage_usd:,.0f} correct. "
-                   f"<b>{bill_pct:.0f}% of the amount billed</b> ({var_pct:.0f}% above the correct figure) should be disputed: "
+                   f"<b>{bill_pct:.0f}% of the amount billed</b>"
+                   + (f" ({var_pct:.0f}% above the correct figure)" if var_pct is not None else " (no demurrage is due under this contract)")
+                   + " should be disputed: "
                    f"<b>USD {res.claim_variance_usd:,.0f}</b> ({ui.lakh(res.claim_variance_usd * FX)}).", "bad")
     for f in res.flags:
         ui.insight(("⚖️ " if f.startswith("AMBIGUITY") else "ℹ️ ") + f, "warn" if (f.startswith("AMBIGUITY") or f.startswith("DATA")) else "info")
@@ -1193,10 +1264,16 @@ def page_laytime():
                  delays=[dict(cause=i.cause, start=str(i.start), end=str(i.end)) for i in ivs],
                  contract=json.loads(json.dumps(terms.__dict__, default=str)), owner_bill_usd=billed, bill_received=str(bill_date),
                  result=json.loads(json.dumps(res.summary(), default=str)), classification_overrides=ctrl_override)
-    d1, d2, d3 = st.columns(3)
+    audit["contract_source"] = bill_contract
+    d1, d2, d3, d4 = st.columns(4)
     d1.download_button("⬇ Laytime statement (.txt)", laytime_statement(res), "laytime_statement.txt")
     d2.download_button("⬇ Hour-by-hour table (.csv)", seg.to_csv(index=False), "laytime_segments.csv", "text/csv")
     d3.download_button("⬇ Full audit record (.json)", json.dumps(audit, indent=2, default=str), "laytime_audit.json", "application/json")
+    sap_rows = SAP.liability(vessel_name or "BILL-CHECK", "BILL-CHECK", bill_contract, res.demurrage_usd, billed or None, FX,
+                             terms.laytime_allowed_h, res.laytime_used_h, res.demurrage_h, terms.demurrage_rate_usd_day,
+                             time_barred=res.time_barred, flags=" | ".join(res.flags))
+    d4.download_button("⬇ SAP-ready record (.csv)", SAP.to_csv(sap_rows), "demurrage_sap_export.csv", "text/csv",
+                       help="Layout for HPCL's SAP team to map (docs/SAP_INTEGRATION.md). No live SAP connection.")
 
 
 # ======================================================================== 9. HISTORY & ACCURACY
@@ -1314,7 +1391,12 @@ def page_log():
         return
     with st.container(border=True):
         st.markdown(f"**Current forecast** · {ship_line()}")
-        log_button(mc_risk(plan, base_p, n), "log")
+        r_now = sim(base_p)
+        log_button(r_now, "log")
+        prov = SAP.provision(vessel_name or vclass, str(ss.get("v_mmsi", "") or ""), vessel_id, contract_label, eta_dt,
+                             r_now["e_dem_usd"], r_now["p90_dem_usd"], r_now["p_demurrage"], FX, cargo, laytime, rate)
+        st.download_button("⬇ SAP-ready provision proposal (.csv)", SAP.to_csv([prov]), "demurrage_provision_sap.csv", "text/csv",
+                           help="Forecast exposure as a provision proposal for HPCL's SAP team (docs/SAP_INTEGRATION.md). Not posted anywhere.")
     if df["synthetic"].eq(1).any():
         st.warning("The log contains SYNTHETIC demonstration rows (notes = 'SYNTHETIC DEMO'). They show how the "
                    "screen works and say nothing about real accuracy. Remove them before reporting.")
@@ -1399,9 +1481,69 @@ def page_jd():
                             laytime=laytime, rate=rate, window=window, basis=basis))
 
 
+# ======================================================================== v2.4.0 operational screens
+def _plan_fn(eta, cargo, queue, vpump):
+    return make_plan(vclass, cargo, eta, basis, laytime, rate, window, queue, ullage_tight, vpump, terms_override=terms_override)
+
+
+OPS = dict(FX=FX, n=n, plan=plan, base_p=base_p, vclass=vclass, cargo=cargo, crude=crude, eta_dt=eta_dt, laytime=laytime,
+           rate=rate, basis=basis, window=window, vpump=vpump, shore=shore, queue=queue, cong=cong, proj=proj,
+           ullage_ready=ullage_ready, TDF_JSON=TDF_JSON, PDF_JSON=PDF_JSON, PLAN_JSON=PLAN_JSON, horizon=horizon_cur,
+           day0=day0, arrival_day=arrival_day, replace_id="" if ship_match.startswith("Add") else ship_match,
+           TANK_SRC=TANK_SRC, DELAY_SRC=DELAY_SRC, contract_label=contract_label, vessel_id=vessel_id,
+           vessel_name=vessel_name or vessel_id or f"{vclass} (incoming ship)", imo=str(ss.get("v_mmsi", "") or "").strip(),
+           eta_basis="AIS (live)" if ss.get("v_follow") else "typed in the sidebar", ship_line=ship_line, risk=sim,
+           plan_fn=_plan_fn, chart=chart, table=table, perf=perf, ROOT=ROOT, VERSION=VERSION, LOG_PATH=LOG_PATH,
+           ALERT_PATH=ALERT_PATH, CONTRACT_PATH=CONTRACT_PATH, v_bytes=v_b,
+           watch_inputs=dict(vclass=vclass, cargo=cargo, crude=crude, eta=eta_dt.isoformat(), basis=basis, laytime=laytime,
+                             rate=rate, window=window, queue=queue, vpump=vpump, terms_override=terms_override),
+           mi_ctx=dict(imo=str(ss.get("v_mmsi", "") or "").strip(), eta_live=bool(ss.get("v_follow")),
+                       eta_basis="AIS (live)" if ss.get("v_follow") else "typed in the sidebar",
+                       tank_live=gfeed.ok, tank_src=tank_src, plan_live=pfeed.ok, plan_src=plan_src,
+                       maint_given=bool(tdf_cur.get("maint_from", pd.Series(dtype=float)).notna().any()),
+                       arrivals_n=len(pdf_cur), rate_given=False,
+                       rate_basis=f"sidebar pump rate {vpump:,} t/h, shore {shore:,} t/h (defaults unless changed)",
+                       jetty_live=bool(cong is not None and cong.ok and not cong.source.startswith("Synthetic")),
+                       jetty_basis=(f"Jawahar Dweep forecast ({cong.source})" if (cong is not None and cong.ok) else "manual index")))
+
+
+def page_ready():
+    ops_pages.page_readiness(OPS)
+
+
+def page_alerts():
+    ops_pages.page_alerts(OPS)
+
+
+def page_clock():
+    ops_pages.page_clock(OPS)
+
+
+def page_contract():
+    ops_pages.page_contract(OPS)
+
+
+def page_calib():
+    ops_pages.page_calibration(OPS)
+
+
+# automatic check for a WATCHED voyage whenever it is recalculated (no e-mail for voyages not watched)
+try:
+    _wk = ops_pages.voyage_key(OPS)
+    _w = AL.watched(ALERT_PATH)
+    if len(_w) and _wk in set(_w.vessel_key) and section not in ("alerts",):
+        with perf.stage("alerts"):
+            _sent = AL.run_checks(ALERT_PATH, ROOT, _wk, ops_pages.snapshot(OPS, ops_pages.bundle(OPS)), datetime.now(),
+                                  test_mode=not AL.smtp_configured())
+        for _a in _sent:
+            st.toast(f"🔔 {_a['severity']} {_a['kind']} alert issued for {_a['vessel']} ({_a['delivery']})")
+except Exception as _e:
+    st.sidebar.caption(f"Alert check skipped: {_e}")
+
 PAGES = {"jd": page_jd, "overview": page_overview, "risk": page_risk, "whatif": page_whatif, "avoid": page_avoid,
          "recommend": page_recommend, "tanks": page_tanks, "rate": page_rate, "laytime": page_laytime,
-         "history": page_history, "log": page_log}
+         "history": page_history, "log": page_log, "ready": page_ready, "alerts": page_alerts, "clock": page_clock,
+         "contract": page_contract, "calib": page_calib}
 PAGES[section]()
 st.markdown(f'<div class="perf" style="margin-top:24px;border-top:1px solid {ui.BORDER};padding-top:8px">'
             f'Crude Demurrage DSS v{VERSION} · release {RELEASE} · prototype on synthetic data and illustrative assumptions - '

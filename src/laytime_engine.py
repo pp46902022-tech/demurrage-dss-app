@@ -66,6 +66,8 @@ CAUSES: Dict[str, Tuple[str, str, str]] = {
     "SCHEDULE_HOLD":          ("CONTRACT", "Contractual", "Held for agreed arrival / berthing window"),
     "PILOT_TUG":              ("PORT",     "Influenced", "Pilot / tug not available"),
     "AWAITING_TIDE":          ("EXTERNAL", "External",   "Awaiting tide - draft needs higher water on the approach / berth"),
+    # v2.4.0: generated from the contract (SHEX / holidays), never typed by users
+    "EXCEPTED_PERIOD":        ("CONTRACT", "Contractual", "Excepted period under the contract (e.g. SHEX Sundays / holidays)"),
 }
 BASELINE_CAUSES = {"BERTH_PREP", "DISCHARGE_NORMAL", "POST_DISCHARGE"}
 PUMPING_CAUSES = {"DISCHARGE_NORMAL", "SLOW_RECEIPT_SHORE"}
@@ -79,6 +81,8 @@ CLAUSE_NOTE = {
         "vessel": "General principle: time lost through vessel's own breakdown/fault does not count",
         "warranty": "ASBATANKVOY Pt II cl.9-type pumping warranty: discharge in 24 h or maintain 100 psi at manifold, provided shore permits",
         "full": "Time counts in full (no applicable exception)",
+        "excepted": "Charter party excepted periods (e.g. SHEX: Sundays and holidays excepted) - configured from the approved contract",
+        "excluded": "Charter party exception: cause does not count as laytime (e.g. weather working days) - configured",
     },
     "SALE_CONTRACT": {
         "commence": "Purchase contract / seller GT&C laytime clause (configured: NOR + 6 h or all fast, whichever first)",
@@ -87,6 +91,8 @@ CLAUSE_NOTE = {
         "vessel": "Purchase contract: delays attributable to vessel excluded",
         "warranty": "Purchase contract pumping performance clause (configured 24 h / 100 psi)",
         "full": "Time counts in full (no applicable exception)",
+        "excepted": "Purchase contract excepted periods (configured from the approved contract)",
+        "excluded": "Purchase contract: cause does not count as laytime (configured)",
     },
 }
 
@@ -109,6 +115,11 @@ class ContractTerms:
     shifting_on_demurrage: str = "COUNT"       # COUNT (once on demurrage...) | EXCLUDE
     pumping_warranty_h: Optional[float] = 24.0
     time_bar_days: Optional[int] = 90
+    # v2.4.0 - from the approved charter party (Contract intelligence screen); defaults change nothing
+    excluded_causes: Tuple[str, ...] = ()            # cause does not count as laytime (e.g. WWD -> weather)
+    excepted_weekdays: Tuple[int, ...] = ()          # SHEX: (6,) = Sundays excepted (0 = Monday)
+    excepted_dates: Tuple[str, ...] = ()             # holidays, "YYYY-MM-DD"
+    exceptions_apply_on_demurrage: bool = False      # False = once on demurrage, always on demurrage
 
 
 @dataclass
@@ -222,7 +233,7 @@ def _baseline_cause(t: datetime, sof: VoyageSOF) -> str:
 def _rank(cause: str, c: ContractTerms) -> int:
     if cause in c.vessel_fault_causes:
         return 0
-    if cause == "SHIFTING_ANCH_TO_BERTH":
+    if cause == "SHIFTING_ANCH_TO_BERTH" or cause == "EXCEPTED_PERIOD" or cause in c.excluded_causes:
         return 1
     if cause in c.half_rate_causes:
         return 2
@@ -235,6 +246,11 @@ def _treatment(cause: str, on_dem: bool, c: ContractTerms) -> Tuple[float, str, 
     """Return (weight, treatment label, clause key)."""
     if cause in c.vessel_fault_causes:
         return 0.0, "EXCLUDED", "vessel"
+    if cause == "EXCEPTED_PERIOD" or cause in c.excluded_causes:
+        key = "excepted" if cause == "EXCEPTED_PERIOD" else "excluded"
+        if on_dem and not c.exceptions_apply_on_demurrage:
+            return 1.0, "FULL (on demurrage)", key
+        return 0.0, "EXCLUDED", key
     if cause == "SHIFTING_ANCH_TO_BERTH" and c.exclude_shifting:
         if not on_dem or c.shifting_on_demurrage == "EXCLUDE":
             return 0.0, "EXCLUDED", "shifting"
@@ -244,6 +260,20 @@ def _treatment(cause: str, on_dem: bool, c: ContractTerms) -> Tuple[float, str, 
             return 1.0, "FULL (on demurrage)", "full"
         return 0.5, "HALF", "half"
     return 1.0, "FULL", "full"
+
+
+def excepted_intervals(c: ContractTerms, t0: datetime, t_end: datetime) -> List[Interval]:
+    """Whole calendar days excepted by the contract (SHEX weekdays, listed holidays) between t0 and t_end."""
+    if not (c.excepted_weekdays or c.excepted_dates):
+        return []
+    dates = {str(x)[:10] for x in c.excepted_dates}
+    out, d = [], datetime(t0.year, t0.month, t0.day)
+    while d < t_end:
+        if d.weekday() in c.excepted_weekdays or d.strftime("%Y-%m-%d") in dates:
+            out.append(Interval("EXCEPTED_PERIOD", d, d + timedelta(days=1),
+                                "SHEX / holiday" if d.weekday() in c.excepted_weekdays else "Holiday"))
+        d += timedelta(days=1)
+    return out
 
 
 def calculate(sof: VoyageSOF, c: ContractTerms, want_segments: bool = True) -> LaytimeResult:
@@ -259,6 +289,11 @@ def calculate(sof: VoyageSOF, c: ContractTerms, want_segments: bool = True) -> L
     # --- 1. elementary segments ------------------------------------------------
     pts = {t0, t_end, sof.all_fast, sof.discharge_commenced, sof.discharge_completed}
     ivs = []
+    exc = excepted_intervals(c, t0, t_end)            # calendar overlay: never masks the underlying activity
+    for x in exc:
+        s_, e_ = max(x.start, t0), min(x.end, t_end)
+        if e_ > s_:
+            pts.update({s_, e_})
     for iv in sof.intervals:
         if iv.end <= iv.start:
             flags.append(f"DATA: zero/negative interval {iv.cause} ignored")
@@ -306,6 +341,10 @@ def calculate(sof: VoyageSOF, c: ContractTerms, want_segments: bool = True) -> L
         cause = pick(s, e)
         on_dem = used >= allowed - 1e-9
         w, label, ck = _treatment(cause, on_dem, c)
+        if exc and w > 0 and (not on_dem or c.exceptions_apply_on_demurrage):
+            mid_ = s + (e - s) / 2
+            if any(x.start <= mid_ < x.end for x in exc):
+                w, label, ck = 0.0, "EXCLUDED (excepted period)", "excepted"
         dur = (e - s) / H
         # split segment where laytime expires part-way
         if not on_dem and w > 0 and used + w * dur > allowed + 1e-9:

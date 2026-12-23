@@ -23,15 +23,17 @@ from src.predictive import risk_band
 def make_plan(vessel_class="Aframax", cargo_t=95_000, eta=datetime(2026, 12, 15, 8),
               basis="FOB", laytime_h=36.0, dem_rate=45_000, nor_window=True,
               queue_index=1.0, ullage_tight=False, vessel_pump_tph=4_300,
-              eta_deviation_h=0.0) -> VoyagePlan:
+              eta_deviation_h=0.0, terms_override: dict = None) -> VoyagePlan:
+    kw = dict(laytime_allowed_h=laytime_h, demurrage_rate_usd_day=dem_rate,
+              nor_tender_window=(6, 18) if nor_window else None)
     if basis == "FOB":
-        c = ContractTerms(layer="CHARTER_PARTY", form="ASBATANKVOY-based + riders",
-                          laytime_allowed_h=laytime_h, demurrage_rate_usd_day=dem_rate,
-                          nor_tender_window=(6, 18) if nor_window else None)
+        kw.update(layer="CHARTER_PARTY", form="ASBATANKVOY-based + riders")
     else:
-        c = ContractTerms(layer="SALE_CONTRACT", form="Seller GT&C (CFR)",
-                          laytime_allowed_h=laytime_h, demurrage_rate_usd_day=dem_rate,
-                          nor_tender_window=(6, 18) if nor_window else None)
+        kw.update(layer="SALE_CONTRACT", form="Seller GT&C (CFR)")
+    if terms_override:                      # approved contract (Contract intelligence screen) wins
+        kw.update({k: v for k, v in terms_override.items() if k in ContractTerms.__dataclass_fields__})
+        kw["form"] = kw.get("form", "") + " · approved contract"
+    c = ContractTerms(**kw)
     return VoyagePlan(voyage_id="USER-VOYAGE", eta=eta, vessel_class=vessel_class,
                       cargo_t=float(cargo_t), dwt_t=float(cargo_t) / 0.95, contract=c,
                       load_port="(user)", queue_index=queue_index, ullage_tight_flag=ullage_tight,

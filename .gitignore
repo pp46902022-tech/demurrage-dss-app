@@ -5,3 +5,7 @@ __pycache__/
 outputs/marine.sqlite
 .streamlit/secrets.toml
 outputs/forecast_log.sqlite
+outputs/alerts.sqlite
+outputs/contracts.sqlite
+outputs/outbox/
+outputs/documents/

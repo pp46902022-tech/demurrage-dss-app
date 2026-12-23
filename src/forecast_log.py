@@ -31,12 +31,15 @@ import pandas as pd
 
 from .marine.config import secret
 
+RANGE_COLS = [f"{q}_{x}" for q in ("wait_h", "discharge_h", "delay_h") for x in ("p10", "p50", "p90")]
+ACTUAL_COLS = ["actual_inr_lakh", "actual_wait_h", "actual_discharge_h", "actual_delay_h"]
 COLUMNS = ["log_id", "forecast_made", "stage", "app_version", "vessel_id", "vessel_class", "eta", "lead_h", "cargo_t",
            "basis", "laytime_h", "rate_usd_day", "congestion_index", "congestion_source", "delay_source",
-           "tank_readiness", "replays", "p_demurrage", "expected_inr_lakh", "p50_inr_lakh", "p90_inr_lakh",
-           "actual_inr_lakh", "actual_paid", "notes", "synthetic"]
+           "tank_readiness", "replays", "p_demurrage", "p_demurrage_calibrated", "expected_inr_lakh", "p10_inr_lakh",
+           "p50_inr_lakh", "p90_inr_lakh"] + RANGE_COLS + ACTUAL_COLS + ["actual_paid", "notes", "synthetic"]
 NUMERIC = ["lead_h", "cargo_t", "laytime_h", "rate_usd_day", "congestion_index", "replays", "p_demurrage",
-           "expected_inr_lakh", "p50_inr_lakh", "p90_inr_lakh", "actual_inr_lakh", "synthetic"]
+           "p_demurrage_calibrated", "expected_inr_lakh", "p10_inr_lakh", "p50_inr_lakh", "p90_inr_lakh",
+           "synthetic"] + RANGE_COLS + ACTUAL_COLS
 STAGES = ["Planning (7+ days)", "48 h before arrival", "24 h before arrival", "At ready notice", "At berthing", "Other"]
 
 
@@ -49,6 +52,10 @@ def _con(path: str):
     con = sqlite3.connect(path)
     con.execute(f"CREATE TABLE IF NOT EXISTS forecast_log ({', '.join(c + ' TEXT' for c in COLUMNS)}, "
                 "PRIMARY KEY (log_id))")
+    have = {r[1] for r in con.execute("PRAGMA table_info(forecast_log)")}
+    for c in COLUMNS:                       # v2.4.0 added columns: migrate older logs in place
+        if c not in have:
+            con.execute(f"ALTER TABLE forecast_log ADD COLUMN {c} TEXT")
     return con
 
 

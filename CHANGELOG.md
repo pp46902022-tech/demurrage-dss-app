@@ -1,5 +1,66 @@
 # Changelog
 
+## 2.4.0 — 2026-12-23
+
+### Added — operational decision support (see docs/OPERATIONS_v2.4.md)
+* **🎯 Voyage readiness & tank allocation** (`src/readiness.py`):
+  * The tank MILP is run with the incoming ship. Results: tonnes per tank, minimum evacuation before arrival,
+    readiness time, alternatives, discharge sequence and switches, feasibility, bottlenecks and competing arrivals.
+  * Readiness score 0–100 from five factors.
+  * Recommendations with reason, deadline, waiting and demurrage avoided, and priority.
+  * Missing-inputs register.
+  * Eleven standard what-if scenarios plus a custom scenario builder.
+* **🔔 Alerts & notifications** (`src/alerts.py`, `tools/run_alerts.py`):
+  * 72 / 48 / 24 h stage alerts.
+  * Immediate HIGH / CRITICAL alerts on triggers (ETA slip, congestion, tank readiness, discharge rate, NOR
+    window, demurrage threshold).
+  * Recipients and routing by role.
+  * Delivery by SMTP from secrets, or test mode to an `.eml` outbox.
+  * Acknowledgement codes and escalation of unacknowledged CRITICAL alerts.
+  * Scheduled runner.
+* **⏱️ Live demurrage clock** (`src/demurrage_clock.py`):
+  * Contract position now and projected final position: laytime used and left, expiry time, progress, measured
+    rate, completion, current and projected demurrage, cost per extra hour, bottleneck indicator.
+  * Seven projection scenarios.
+  * MEASURED / MANUAL / FORECAST labels; optional terminal feed; 60 s live refresh.
+* **📄 Contract intelligence** (`src/cp_extract.py`, `src/contract_store.py`):
+  * PDF / text upload.
+  * Local clause extractor; pluggable HPCL-hosted model (OpenAI-compatible); external API only with recorded
+    authorisation.
+  * Review & approval of every clause (value, original sentence, page, confidence).
+  * Versions and audit trail; Fernet encryption or no storage; retention purge; role-based approval with sign-in.
+  * Activated terms feed the sidebar, risk, clock, readiness, alerts and bill check.
+* **🎚️ Calibration & prediction ranges** (`src/calibration.py`):
+  * Isotonic and Platt calibration chosen on held-out folds and used only if better than the raw model.
+  * Brier score, ECE, reliability diagram, per-class calibrators.
+  * P10 / P50 / P90 for demurrage, waiting, berthing delay, discharge duration and total delay.
+  * Split-conformal band adjustment; quantile-regression cross-check.
+* **SAP readiness** (`src/sap_export.py`, `docs/SAP_INTEGRATION.md`):
+  * Provision, liability and claim-variance records in a fixed layout.
+  * No live SAP connection.
+
+### Changed
+* **Contract engine:**
+  * SHEX / excepted days as a calendar overlay, so the underlying activity still counts for the pumping
+    warranty.
+  * Excluded causes (weather working days).
+  * `exceptions_apply_on_demurrage`.
+  * Defaults reproduce earlier results.
+* **Monte Carlo:** each replay also returns waiting, berthing delay vs ETA, discharge duration and total delay.
+  P10 and the ranges are added to results.
+* **Forecast log:** stores P10, the ranges, the calibrated chance and actual waiting / discharge / delay. Older
+  logs are migrated in place.
+* **Sidebar:**
+  * "Contract terms from" an approved contract (locked values shown).
+  * Vessel name field.
+* **Next-ship risk:** ranges and a calibration note.
+* **Bill check:**
+  * Can verify against an approved contract.
+  * SAP-ready export.
+  * Fixed an error when no demurrage is due.
+* **Updates on Streamlit Cloud:** stale calculation modules are reloaded automatically after an update.
+* **Dependencies:** `cryptography` added (document encryption).
+
 ## 2.3.0 — 2026-12-22
 
 ### Added — live voyage inputs and proof of accuracy

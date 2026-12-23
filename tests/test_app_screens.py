@@ -38,7 +38,8 @@ def test_every_screen_every_mode():
             _radio(at, "Tank readiness").set_value(ready)
             at.run()
             for sec in ["Overview", "Next-ship risk", "What-if", "Fix values", "Recommendation", "Tank plan",
-                        "Discharge rate", "Laytime", "History", "Forecast log"]:
+                        "Discharge rate", "Laytime", "History", "Forecast log", "Voyage readiness", "Alerts",
+                        "Demurrage clock", "Contract intelligence", "Calibration"]:
                 times[(delay[:8], ready[:10], sec)] = _go(at, sec)
     worst = max(times.values())
     print(f"screens run: {len(times)}, slowest {worst:.1f}s")

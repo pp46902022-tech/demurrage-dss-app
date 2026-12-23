@@ -11,8 +11,12 @@ Deploy on Streamlit Community Cloud: push this folder to GitHub, then create an 
 `app/streamlit_app.py`. `.streamlit/config.toml` carries the theme. Python 3.10+.
 
 Screens: Jawahar Dweep congestion · Overview · Next-ship risk · What-if · Fix values · Recommendation · Tank plan ·
-Discharge rate · Laytime & bill check · History & accuracy · Forecast log. Deep link to a screen with
-`?section=jd|overview|risk|whatif|avoid|recommend|tanks|rate|laytime|history|log`.
+Discharge rate · Laytime & bill check · History & accuracy · Forecast log · Voyage readiness · Alerts · Demurrage clock ·
+Contract intelligence · Calibration. Deep link to a screen with
+`?section=jd|overview|risk|whatif|avoid|recommend|tanks|rate|laytime|history|log|ready|alerts|clock|contract|calib`.
+
+v2.4.0 operational modules: see `docs/OPERATIONS_v2.4.md` and `docs/SAP_INTEGRATION.md`. Scheduled alerts:
+`python tools/run_alerts.py` (cron / Task Scheduler).
 
 v2.3.0 live inputs (all optional, configured in Streamlit secrets - see `.streamlit/secrets.toml.example`):
 the congestion index comes from the Jawahar Dweep forecast; the incoming ship's ETA can follow its live AIS
