@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.5.1 — 2026-12-24
+* Example tank IDs renamed T1–T8 → Tk110, Tk111, Tk112, Tk113, Tk115, Tk117, Tk118, Tk119 (Tk114 and Tk116 not used).
+
 ## 2.5.0 — 2026-12-24
 
 ### Changed (on request)

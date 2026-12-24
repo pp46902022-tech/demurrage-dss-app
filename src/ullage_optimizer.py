@@ -96,14 +96,14 @@ class UllageCase:
 def demo_case() -> UllageCase:
     """21-day synthetic instance: 8 tanks, 4 parcels, one tank under cleaning."""
     tanks = [
-        Tank("T1", 65_000, 3_000, 52_000, "MS"),
-        Tank("T2", 65_000, 3_000, 30_000, "MS"),
-        Tank("T3", 65_000, 3_000, 12_000, "MS"),
-        Tank("T4", 65_000, 3_000, 41_000, "LS"),
-        Tank("T5", 65_000, 3_000, 18_000, "LS"),
-        Tank("T6", 65_000, 3_000, 47_000, "HS"),
-        Tank("T7", 65_000, 3_000, 9_000, "HS"),
-        Tank("T8", 65_000, 0, 0, None, maint_days=set(range(0, 7))),   # cleaning, back day 7
+        Tank("Tk110", 65_000, 3_000, 52_000, "MS"),
+        Tank("Tk111", 65_000, 3_000, 30_000, "MS"),
+        Tank("Tk112", 65_000, 3_000, 12_000, "MS"),
+        Tank("Tk113", 65_000, 3_000, 41_000, "LS"),
+        Tank("Tk115", 65_000, 3_000, 18_000, "LS"),
+        Tank("Tk117", 65_000, 3_000, 47_000, "HS"),
+        Tank("Tk118", 65_000, 3_000, 9_000, "HS"),
+        Tank("Tk119", 65_000, 0, 0, None, maint_days=set(range(0, 7))),   # cleaning, back day 7
     ]
     parcels = [
         Parcel("P1", "MS", 135_000, 2, 52_000, "Suezmax A (Basrah Medium)"),

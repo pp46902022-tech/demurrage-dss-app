@@ -29,7 +29,7 @@ from src import tank_readiness as TR
 from src.discharge_rate import RateInputs, calculate as rate_calc
 from src.laytime_engine import CAUSES, ContractTerms, Interval, calculate as lt_calc
 
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.5.1"
 ss = st.session_state
 NOW = datetime.now
 

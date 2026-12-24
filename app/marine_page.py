@@ -18,7 +18,7 @@ import streamlit as st
 import ui
 
 
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.5.1"
 
 
 def _refresh_stale_modules(expected: str = APP_VERSION):

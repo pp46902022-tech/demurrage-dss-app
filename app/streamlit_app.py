@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import importlib  # noqa: E402
 import src as _src_pkg  # noqa: E402
-if getattr(_src_pkg, "APP_VERSION", None) != "2.5.0":        # stale calculation modules after an update: reload in order
+if getattr(_src_pkg, "APP_VERSION", None) != "2.5.1":        # stale calculation modules after an update: reload in order
     for _m in ["src", "src.assumptions", "src.laytime_engine", "src.voyage_model", "src.history_resampling",
                "src.prescriptive", "src.predictive", "src.ml_inputs", "src.discharge_rate", "src.ullage_optimizer",
                "src.tank_readiness", "src.live_feeds", "src.forecast_log", "app_core"]:
@@ -36,10 +36,10 @@ from app_core import (make_plan, ops_from_inputs, risk, driver_contributions, wh
                       INTERVENTION_COST, confidence, validate_sof)
 from perf import Perf
 import marine_page  # noqa: E402  (also reloads stale src.marine modules after an update)
-if getattr(marine_page, "APP_VERSION", None) != "2.5.0":     # server kept an older copy of this page module
+if getattr(marine_page, "APP_VERSION", None) != "2.5.1":     # server kept an older copy of this page module
     marine_page = importlib.reload(marine_page)
 import ops_pages  # noqa: E402
-if getattr(ops_pages, "APP_VERSION", None) != "2.5.0":
+if getattr(ops_pages, "APP_VERSION", None) != "2.5.1":
     ops_pages = importlib.reload(ops_pages)
 import ui
 from src import assumptions as A
@@ -59,7 +59,7 @@ from src.laytime_engine import ContractTerms, VoyageSOF, Interval, calculate, la
 from src.prescriptive import MC_STATS, mc_risk
 from src.ullage_optimizer import UllageCase, optimise, greedy_baseline, demo_case, GRADES, GRADE_NAME
 
-VERSION, RELEASE = "2.5.0", "2026-12-24"
+VERSION, RELEASE = "2.5.1", "2026-12-24"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTRACT_PATH = CS.default_path(ROOT)
 DATA_DIR = os.path.join(ROOT, "data")
