@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.5.0 — 2026-12-24
+
+### Changed (on request)
+* **Sidebar:** "Ship name" is now the first field under Vessel and cargo, and shows in the ship summary on every screen.
+* **Tank plan:**
+  * Maintenance: `maint_from` / `maint_to` replaced by **under_maint (Yes / No)**. Yes = out of service for the
+    whole planning horizon. Older tables with day numbers are still read.
+  * The **tank gauging snapshot upload is removed**. Live gauging still comes from the plant feed
+    (`PLANT_GAUGING_SOURCE`) when configured.
+  * Expected arrivals:
+    * **arrival_date** replaces arrival_day, plus **vessel (ship name)** and **mmsi_imo** columns.
+    * Arrival dates follow the ship's AIS ETA when an MMSI / IMO is given and its position is fresh, with an
+      `eta_source` column. Typed dates are kept otherwise.
+    * New button to fetch the listed ships from AISStream.
+  * "Plant draw rate" by crude family is replaced by a single **plant throughput (t/day)**, read automatically from
+    the uploaded / connected **PIMS crude plan** (`throughput_tpd`, optionally per family).
+    * When only a total is given, it is split by crude family in proportion to the crude of each family available
+      (needed to keep incompatible crudes apart).
+    * The typed throughput is used only until a plan is uploaded.
+  * Removed: "Penalty value of the plan", the "cannot receive within the planning horizon" note, and the "Tank
+    readiness for the incoming ship" section (moved).
+* **🎯 Voyage readiness:**
+  * Now holds "Which listed arrival is the incoming ship?".
+  * Shows **Tank readiness for the incoming ship**: expected wait and wait by throughput case.
+* **🧾 Laytime & bill check:** "Contract terms from" offers three sources:
+  * **Enter manually**.
+  * **Auto-fetch from a contract document**: upload a PDF / text charter party or recap. Its clauses are read
+    inside the app and filled into the editable fields, with the clause text, page and confidence shown and an
+    "unverified" warning. The document can be sent to Contract intelligence for formal approval.
+  * **Use an approved contract**: fields locked to the approved terms.
+  * New fields: excepted days (SHEX) and weather working days.
+
 ## 2.4.0 — 2026-12-23
 
 ### Added — operational decision support (see docs/OPERATIONS_v2.4.md)

@@ -29,7 +29,7 @@ from src import tank_readiness as TR
 from src.discharge_rate import RateInputs, calculate as rate_calc
 from src.laytime_engine import CAUSES, ContractTerms, Interval, calculate as lt_calc
 
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.5.0"
 ss = st.session_state
 NOW = datetime.now
 
@@ -164,6 +164,16 @@ def page_readiness(c):
     stage = ("after arrival" if hrs < 0 else "inside 24 h" if hrs <= 24 else "48 h assessment window" if hrs <= 48
              else "72 h window" if hrs <= 72 else f"{hrs / 24:.0f} days ahead")
     st.caption(f"{c['ship_line']()} · {hrs:+.0f} h to ETA ({stage})")
+    opts = c["match_opts"]
+
+    def _keep():
+        ss["t_ship_match_val"] = ss["rd_match"]
+    adf = c["adf"].set_index(c["adf"]["id"].astype(str))
+    st.selectbox("Which listed arrival is the incoming ship?", opts, index=opts.index(c["ship_match"]),
+                 key="rd_match", on_change=_keep,
+                 format_func=lambda o: o if o not in adf.index else f"{o} · {adf.loc[o, 'vessel']} · arriving {adf.loc[o, 'arrival_date']}",
+                 help="The arrival in the Tank plan list that is this ship. Its tonnes, crude family and penalty rate come "
+                      "from the sidebar and its arrival day from the ETA, so it is not counted twice.")
     B = bundle(c)
     a, r = B["a"], B["r"]
     lbl, tone = RD.band(B["score"])
@@ -187,6 +197,17 @@ def page_readiness(c):
         chart(ui._base(ch, 230))
     with c2:
         table(B["factors"][["factor", "score", "weight", "basis"]].rename(columns=str.capitalize))
+    ui.section("Tank readiness for the incoming ship", "tank optimiser on three plant-throughput cases (low / as planned / high)")
+    proj = c["proj"]
+    if proj is not None:
+        ew, pw_ = proj.expected_wait("optimiser"), proj.chance_of_wait("optimiser")
+        w3 = proj.waits.get("optimiser", [])
+        ui.kpis([ui.kpi("Expected wait for tank space", f"{ew:.0f} h", f"{pw_:.0%} chance of any wait", "good" if ew == 0 else "warn"),
+                 ui.kpi("Wait by plant throughput case", " / ".join(f"{w:.0f}" for w in w3) + " h" if w3 else "-",
+                        "throughput −15% / as planned / +10%", "neutral")])
+    else:
+        ui.insight(f"Tank readiness is typed in the sidebar (manual): {c['ullage_ready']:.0%} chance the tanks are ready. "
+                   "Choose Auto tank readiness to use the tank optimiser.", "info")
     ui.section("Recommended actions", "Ordered by priority; deadlines in port time")
     rec = B["recs"].copy()
     rec["demurrage_avoided_inr"] = rec.demurrage_avoided_inr.map(lambda v: ui.lakh(v) if v else "-")
@@ -297,7 +318,7 @@ def _whatif(c, B):
         df["Change in expected ₹ lakh"] = df["Expected ₹ lakh"] - base["Expected ₹ lakh"]
         c["table"](df.style.format({"Chance of demurrage": "{:.0%}", "Expected ₹ lakh": "{:.1f}", "P90 ₹ lakh": "{:.1f}",
                                     "Change in expected ₹ lakh": "{:+.1f}"}))
-        st.caption("300 replays per scenario. Tank scenarios re-run the tank MILP on three draw-rate cases.")
+        st.caption("300 replays per scenario. Tank scenarios re-run the tank MILP on three plant-throughput cases.")
     with st.expander("Build your own scenario"):
         k = st.columns(4)
         shift = k[0].number_input("Arrival change (h, + = late)", -72.0, 96.0, 0.0, 6.0, key="rd_shift")

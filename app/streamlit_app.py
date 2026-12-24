@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import importlib  # noqa: E402
 import src as _src_pkg  # noqa: E402
-if getattr(_src_pkg, "APP_VERSION", None) != "2.4.0":        # stale calculation modules after an update: reload in order
+if getattr(_src_pkg, "APP_VERSION", None) != "2.5.0":        # stale calculation modules after an update: reload in order
     for _m in ["src", "src.assumptions", "src.laytime_engine", "src.voyage_model", "src.history_resampling",
                "src.prescriptive", "src.predictive", "src.ml_inputs", "src.discharge_rate", "src.ullage_optimizer",
                "src.tank_readiness", "src.live_feeds", "src.forecast_log", "app_core"]:
@@ -36,10 +36,10 @@ from app_core import (make_plan, ops_from_inputs, risk, driver_contributions, wh
                       INTERVENTION_COST, confidence, validate_sof)
 from perf import Perf
 import marine_page  # noqa: E402  (also reloads stale src.marine modules after an update)
-if getattr(marine_page, "APP_VERSION", None) != "2.4.0":     # server kept an older copy of this page module
+if getattr(marine_page, "APP_VERSION", None) != "2.5.0":     # server kept an older copy of this page module
     marine_page = importlib.reload(marine_page)
 import ops_pages  # noqa: E402
-if getattr(ops_pages, "APP_VERSION", None) != "2.4.0":
+if getattr(ops_pages, "APP_VERSION", None) != "2.5.0":
     ops_pages = importlib.reload(ops_pages)
 import ui
 from src import assumptions as A
@@ -48,6 +48,7 @@ from src import history_resampling as HR
 from src import ml_inputs as ML
 from src import alerts as AL
 from src import contract_store as CS
+from src import cp_extract as CX
 from src import forecast_log as FL
 from src import sap_export as SAP
 from src import live_feeds as LF
@@ -58,7 +59,7 @@ from src.laytime_engine import ContractTerms, VoyageSOF, Interval, calculate, la
 from src.prescriptive import MC_STATS, mc_risk
 from src.ullage_optimizer import UllageCase, optimise, greedy_baseline, demo_case, GRADES, GRADE_NAME
 
-VERSION, RELEASE = "2.4.0", "2026-12-23"
+VERSION, RELEASE = "2.5.0", "2026-12-24"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTRACT_PATH = CS.default_path(ROOT)
 DATA_DIR = os.path.join(ROOT, "data")
@@ -214,6 +215,8 @@ with perf.stage("inputs"):
         st.markdown(f"### Incoming ship")
         st.caption("Enter the ship once; every screen uses these values.")
         with st.expander("🚢 Vessel and cargo", expanded=True):
+            vessel_name = st.text_input("Ship name", "", key="v_name", placeholder="e.g. M.T. Example Spirit",
+                                        help="Shown on every screen, in alerts, the forecast log and exports.")
             vclass = st.selectbox("Vessel class", ["Aframax", "Suezmax"],
                                   help="Aframax ≈ 80,000–120,000 t cargo; Suezmax ≈ 120,000–160,000 t.")
             cargo = st.number_input("Cargo quantity (t)", 50_000, 160_000, 95_000 if vclass == "Aframax" else 135_000, 1_000)
@@ -224,7 +227,6 @@ with perf.stage("inputs"):
             tm = st.time_input("ETA time", key="eta_t")
             vpump = st.number_input("Ship's demonstrated pump rate (t/h)", 2_000, 9_000, int(cargo / 22), 100,
                                     help="From the ship's questionnaire (Q88) or its previous calls. Unloading can never be faster.")
-            vessel_name = st.text_input("Vessel name (optional)", "", key="v_name")
             vessel_id = st.text_input("Vessel ID (optional)", "",
                                       help="If this ship has called before, its own past pump breakdowns weigh 5x in history-based mode.")
         with st.expander("📄 Contract", expanded=True):
@@ -303,16 +305,32 @@ with perf.stage("inputs"):
 
     # ---------------------------------------------------------------- shared tank-farm inputs
     dc_ = demo_case()
-    TDF0 = pd.DataFrame([dict(id=t.id, cap_t=t.cap_t, heel_t=t.heel_t, inv0_t=t.inv0_t, grade0=t.grade0 or "",
-                              maint_from=min(t.maint_days) if t.maint_days else -1,
-                              maint_to=max(t.maint_days) if t.maint_days else -1) for t in dc_.tanks])
-    PDF0 = pd.DataFrame([dict(id=p.id, grade=p.grade, qty_t=p.qty_t, arrival_day=p.arrival_day,
-                              dem_rate_usd_day=p.dem_rate_usd_day, vessel=p.vessel) for p in dc_.parcels])
     ss = st.session_state
-    tdf_cur = TR.apply_edits(TDF0, ss.get("tanks"))
-    pdf_cur = TR.apply_edits(PDF0, ss.get("parcels"))
-    tank_src = "Tank table (typed on the Tank plan screen)"
     day0 = ss.get("t_day0", date(2026, 12, 4))
+    TDF0 = pd.DataFrame([dict(id=t.id, cap_t=t.cap_t, heel_t=t.heel_t, inv0_t=t.inv0_t, grade0=t.grade0 or "",
+                              under_maint="No") for t in dc_.tanks])
+    ADF0 = pd.DataFrame([dict(id=p.id, vessel=p.vessel, mmsi_imo="", grade=p.grade, qty_t=p.qty_t,
+                              arrival_date=date(2026, 12, 4) + timedelta(days=p.arrival_day),
+                              dem_rate_usd_day=p.dem_rate_usd_day) for p in dc_.parcels])
+    tdf_cur = TR.apply_edits(TDF0, ss.get("tanks"))
+    adf_cur = TR.apply_edits(ss.get("arr_base", ADF0), ss.get("arrivals"))
+    adf_cur["arrival_date"] = pd.to_datetime(adf_cur["arrival_date"], errors="coerce").dt.date
+    adf_cur["eta_source"] = "typed"
+    if ss.get("arr_ais_follow", True) and "mmsi_imo" in adf_cur:      # arrival dates from AIS where the ship is tracked
+        _frames = [x for x in (ss.get("jd_ais"), ss.get("live_ship_ais"), ss.get("arr_ais")) if x is not None and len(x)]
+        _ais_all = pd.concat(_frames, ignore_index=True) if _frames else None
+        for i_, r_ in adf_cur.iterrows():
+            k_ = str(r_.get("mmsi_imo") or "").strip()
+            if not k_ or k_ == "nan":
+                continue
+            pos_ = LF.incoming_ship(_ais_all, k_, datetime.utcnow(), ss.get("jd_geofences"))
+            if pos_.found and pos_.eta is not None and pos_.freshness == "FRESH":
+                adf_cur.at[i_, "arrival_date"] = (pos_.eta + PORT_UTC_OFFSET).date()
+                adf_cur.at[i_, "eta_source"] = f"AIS {(pos_.eta + PORT_UTC_OFFSET):%d %b %H:%M} ({pos_.eta_basis.split(' (')[0]})"
+            else:
+                adf_cur.at[i_, "eta_source"] = "typed (" + (f"AIS {pos_.freshness}" if pos_.found else "not in AIS data") + ")"
+    pdf_cur = TR.arrivals_to_parcels_df(adf_cur, day0)
+    tank_src = "Tank table (typed on the Tank plan screen)"
     gfeed, pfeed = plant_gauging(), plant_plan(day0)
     if gfeed.ok:
         m = dict(zip(gfeed.data["id"], gfeed.data["inv0_t"]))
@@ -326,29 +344,28 @@ with perf.stage("inputs"):
             warn.append(f"Gauging feed has tanks not in the tank table: {', '.join(unknown[:6])}. Add them on the Tank plan screen.")
     elif gfeed.configured:
         warn.append(f"{gfeed.message}. The tank table is used.")
-    if not gfeed.ok and ss.get("gauge_file") is not None:
-        try:
-            g = pd.read_csv(ss["gauge_file"])
-            m = dict(zip(g["id"].astype(str), g["inv0_t"].astype(float)))
-            tdf_cur["inv0_t"] = [m.get(str(i), v) for i, v in zip(tdf_cur.id, tdf_cur.inv0_t)]
-            tank_src = f"Gauging snapshot '{ss['gauge_file'].name}'"
-        except Exception:
-            warn.append("Tank gauging file could not be read (needs columns id, inv0_t); the tank table is used.")
     horizon_cur = int(ss.get("t_horizon", dc_.days))
-    pims_df, plan_src = None, "Constant daily rates (Tank plan screen)"
+    crude_df, plan_src = None, "Constant plant throughput (Tank plan screen)"
     if pfeed.ok:
-        pims_df, plan_src = pfeed.data, f"Plant crude plan feed ({pfeed.message})"
+        crude_df, plan_src = pfeed.data, f"PIMS crude plan feed ({pfeed.message})"
     elif pfeed.configured:
-        warn.append(f"{pfeed.message}. Constant daily rates are used.")
-    if pims_df is None and ss.get("pims_file") is not None:
+        warn.append(f"{pfeed.message}. The typed plant throughput is used.")
+    if crude_df is None and ss.get("pims_file") is not None:
         try:
-            pims_df = pd.read_csv(ss["pims_file"])
-            plan_src = f"Crude plan file '{ss['pims_file'].name}'"
-        except Exception:
-            warn.append("Crude plan file could not be read (needs columns day, LS_tpd, MS_tpd, HS_tpd).")
-    cdu_plan = TR.plan_from_inputs(horizon_cur, ss.get("t_ls", 4_000), ss.get("t_ms", 8_000), ss.get("t_hs", 4_000), pims_df)
+            crude_df = TR.parse_crude_plan(pd.read_csv(ss["pims_file"]), day0)
+            plan_src = f"PIMS crude plan '{ss['pims_file'].name}'"
+        except Exception as e_:
+            warn.append(f"Crude plan file could not be read ({e_}); the typed plant throughput is used.")
+    shares = TR.grade_shares(tdf_cur, pdf_cur)
+    thru_typed = float(ss.get("t_thru", 16_000))
+    if crude_df is not None and crude_df["total_tpd"].notna().any():
+        _in = crude_df[(crude_df.day >= 0) & (crude_df.day < horizon_cur)]["total_tpd"].dropna()
+        thru_now = float(_in.mean()) if len(_in) else thru_typed
+    else:
+        thru_now = thru_typed
+    cdu_plan = TR.plan_from_throughput(horizon_cur, thru_now, shares, crude_df)
     match_opts = ["Add it as a new arrival"] + [str(x) for x in pdf_cur.id.dropna()]
-    ship_match = ss.get("t_ship_match", "P3" if "P3" in match_opts else match_opts[0])
+    ship_match = ss.get("t_ship_match_val", "P3" if "P3" in match_opts else match_opts[0])
     if ship_match not in match_opts:
         ship_match = match_opts[0]
     eta_dt = datetime.combine(d, tm)
@@ -455,6 +472,123 @@ def sim(p, runs=None, pl=None):
         return risk(pl or plan, p, runs or n)
 
 
+# ======================================================================== bill check: contract terms source (v2.5.0)
+WEEKDAYS = {"Monday": 0, "Tuesday": 1, "Wednesday": 2, "Thursday": 3, "Friday": 4, "Saturday": 5, "Sunday": 6}
+BILL_DEFAULTS = dict(b_layer="CHARTER_PARTY", b_rev=False, b_tot_lt=72.0, b_used_load=36.0, b_lt=36.0, b_rt=48_000,
+                     b_notice=6.0, b_rule="EARLIER_OF_NOTICE_OR_ALLFAST", b_nwin=True, b_fpreq=False,
+                     b_half=["WEATHER_STORM", "STRIKE", "SHORE_BREAKDOWN"], b_half_dem=True, b_shift="COUNT",
+                     b_warranty=24.0, b_desp=0, b_tbar=90, b_shex=[], b_wwd=False)
+
+
+def _bill_widgets_from_terms(t: dict):
+    """Engine terms (ContractTerms keyword values) -> the bill-check fields."""
+    m = {}
+    if "layer" in t:
+        m["b_layer"] = t["layer"]
+    if "laytime_allowed_h" in t:
+        m["b_lt"], m["b_rev"] = float(t["laytime_allowed_h"]), False
+    if "demurrage_rate_usd_day" in t:
+        m["b_rt"] = int(float(t["demurrage_rate_usd_day"]))
+    if "notice_period_h" in t:
+        m["b_notice"] = float(t["notice_period_h"])
+    if t.get("commence_rule") in ("EARLIER_OF_NOTICE_OR_ALLFAST", "NOTICE_ONLY", "ALLFAST_ONLY"):
+        m["b_rule"] = t["commence_rule"]
+    if "nor_tender_window" in t:
+        m["b_nwin"] = t["nor_tender_window"] is not None
+    if "nor_requires_free_pratique" in t:
+        m["b_fpreq"] = bool(t["nor_requires_free_pratique"])
+    if "half_rate_causes" in t:
+        m["b_half"] = [c_ for c_ in t["half_rate_causes"] if c_ in CAUSES]
+    if "half_rate_applies_on_demurrage" in t:
+        m["b_half_dem"] = bool(t["half_rate_applies_on_demurrage"])
+    if t.get("exclude_shifting"):
+        m["b_shift"] = "EXCLUDE"
+    if "pumping_warranty_h" in t:
+        m["b_warranty"] = float(t["pumping_warranty_h"] or 0)
+    if "despatch_rate_usd_day" in t:
+        m["b_desp"] = int(float(t["despatch_rate_usd_day"] or 0))
+    if "time_bar_days" in t:
+        m["b_tbar"] = int(t["time_bar_days"] or 0)
+    if "excepted_weekdays" in t:
+        inv = {v: k for k, v in WEEKDAYS.items()}
+        m["b_shex"] = [inv[int(x)] for x in t["excepted_weekdays"] if int(x) in inv]
+    if "excluded_causes" in t:
+        m["b_wwd"] = bool(t["excluded_causes"])
+    return m
+
+
+def _apply_bill_terms_from_source():
+    """Source selector for the bill's contract terms: typed, auto-fetched from an uploaded contract, or an approved
+    contract. Fills the fields below (session state) before they are drawn."""
+    for k_, v_ in BILL_DEFAULTS.items():
+        ss.setdefault(k_, v_)
+    try:
+        act_b = CS.active_contracts(CONTRACT_PATH)
+    except Exception:
+        act_b = pd.DataFrame()
+    opts = ["Enter manually", "Auto-fetch from a contract document"] + (["Use an approved contract"] if len(act_b) else [])
+    src = st.radio("Contract terms from", opts, horizontal=True, key="b_src",
+                   help="Auto-fetch reads the laytime clauses from the uploaded charter party / recap and fills the fields; "
+                        "check and edit them before relying on the result. Approved contracts come from 📄 Contract intelligence.")
+    ss["b_locked"] = False
+    if src == "Enter manually":
+        if ss.get("b_contract_label", "").startswith(("approved", "auto")):
+            ss["b_contract_label"] = "typed on this screen"
+        return
+    if src == "Use an approved contract":
+        labels = [f"{r_.contract_ref} (v{r_.version}, approved by {r_.approved_by} {str(r_.approved_at)[:10]})" for r_ in act_b.itertuples()]
+        pick = st.selectbox("Approved contract", labels, key="b_appr")
+        row_b = act_b.iloc[labels.index(pick)]
+        ov = {k_: (tuple(v_) if isinstance(v_, list) else v_) for k_, v_ in json.loads(row_b.terms).items()}
+        if ss.get("b_appr_loaded") != pick:
+            for k_, v_ in _bill_widgets_from_terms(ov).items():
+                ss[k_] = v_
+            ss["b_appr_loaded"] = pick
+        ss["b_locked"], ss["b_approved_terms"] = True, ov
+        ss["b_contract_label"] = f"approved contract {row_b.contract_ref} v{row_b.version}"
+        st.caption(f"🔒 Fields locked to the approved contract {row_b.contract_ref} v{row_b.version}. "
+                   "To change them, amend and re-approve it on 📄 Contract intelligence, or choose Enter manually.")
+        return
+    c1_, c2_ = st.columns([2, 1])
+    up = c1_.file_uploader("Charter party / fixture recap / amendment (PDF or .txt)", type=["pdf", "txt"], key="b_cp_file")
+    sample = c2_.button("Use the synthetic sample recap", key="b_cp_sample")
+    if up is not None and ss.get("b_cp_done") != up.file_id:
+        data = up.getvalue()
+        doc = CX.read_pdf(data) if up.name.lower().endswith(".pdf") else CX.read_text(data.decode("utf-8", "ignore"))
+        ss["b_cp_ex"], ss["b_cp_name"], ss["b_cp_note"], ss["b_cp_done"] = CX.extract_rules(doc), up.name, doc.note, up.file_id
+        ss["b_cp_apply"] = True
+    elif sample:
+        doc = CX.read_text(CX.SAMPLE_RECAP)
+        ss["b_cp_ex"], ss["b_cp_name"], ss["b_cp_note"], ss["b_cp_done"] = CX.extract_rules(doc), "SYNTHETIC sample recap", "", "sample"
+        ss["b_cp_apply"] = True
+    ex = ss.get("b_cp_ex")
+    if not ex:
+        st.caption("Upload the contract: its laytime clauses are read inside the app (no document leaves the server) and "
+                   "filled into the fields below for you to check.")
+        return
+    terms_ex = CX.to_terms({e.key: e.value for e in ex})
+    if ss.pop("b_cp_apply", False):
+        filled = _bill_widgets_from_terms({**terms_ex, **({"exclude_shifting": True} if any(e.key == "exclude_shifting" and e.value for e in ex) else {})})
+        for k_, v_ in filled.items():
+            ss[k_] = v_
+        ss["b_cp_filled"] = sorted(filled)
+    ss["b_contract_label"] = f"auto-fetched from {ss.get('b_cp_name')} (not yet approved)"
+    st.warning(f"Auto-fetched from **{ss.get('b_cp_name')}**: {len(ex)} clause(s) found and filled into the fields below. "
+               "Extracted values are NOT verified - check each against the clause text and edit if needed."
+               + (f" {ss['b_cp_note']}" if ss.get("b_cp_note") else ""))
+    with st.expander(f"Clauses found ({len(ex)}) - value, original text, page, confidence"):
+        table(pd.DataFrame([dict(Clause=e.label, Value=str(e.value), Confidence=f"{e.confidence:.0%}", Page=e.page,
+                                 **{"Original clause text": e.clause_text}) for e in ex]))
+        missing = [CX.CLAUSES[k_][0] for k_ in CX.CLAUSES if k_ not in {e.key for e in ex}]
+        if missing:
+            st.caption("Not found in the document (fields keep their current values): " + "; ".join(missing))
+        who = st.text_input("Your name, to send this document for formal approval", key="b_cp_user")
+        if st.button("Send to 📄 Contract intelligence for review & approval", key="b_cp_send", disabled=not who):
+            d_ = CS.add_document(CONTRACT_PATH, ROOT, f"BILL-{date.today():%Y%m%d}", "Charter party", ss.get("b_cp_name", "contract"),
+                                 None, 1, who, CS.current_user()[1], "Local rules", ex, "sent from Laytime & bill check")
+            st.success(f"Sent as {d_}. Approve it on 📄 Contract intelligence to use it as an approved contract.")
+
+
 # ======================================================================== forecast log helpers
 LOG_PATH = FL.default_path(ROOT)
 ALERT_PATH = AL.default_path(ROOT)
@@ -494,7 +628,7 @@ def tone_for_band(b):
 
 
 def ship_line():
-    return (f"{vclass} · {cargo:,.0f} t {GRADE_NAME[crude].lower()} · ETA {eta_dt:%d %b %Y %H:%M} · {basis} · "
+    return ((f"{vessel_name} · " if vessel_name else "") + f"{vclass} · {cargo:,.0f} t {GRADE_NAME[crude].lower()} · ETA {eta_dt:%d %b %Y %H:%M} · {basis} · "
             f"{laytime:.0f} h free · USD {rate:,.0f}/day · congestion index {queue:.2f} "
             f"({'Jawahar Dweep forecast' if (cong is not None and cong.ok) else 'manual'}) · delays: {DELAY_SRC} · "
             f"tank readiness: {TANK_SRC}")
@@ -907,37 +1041,58 @@ def page_recommend():
 def page_tanks():
     ui.page("🛢️", "Tank plan (ullage optimiser)", "Keep the right tank empty for the right ship.",
             pills=[("USER INPUT", "input"), ("OPTIMISED", "calculated")])
-    c0 = st.columns(3)
+    c0 = st.columns(2)
     c0[0].date_input("Tank data as of (day 0)", value=date(2026, 12, 4), key="t_day0",
-                     help="Day 0 of the plan. The incoming ship's arrival day is counted from here.")
-    c0[1].selectbox("Which listed arrival is the incoming ship?", match_opts,
-                    index=match_opts.index(ship_match) if ship_match in match_opts else 0, key="t_ship_match",
-                    help="Its tonnes, crude family and penalty rate are taken from the sidebar; its arrival day from the ETA.")
-    c0[2].number_input("Planning horizon (days)", 7, 45, dc_.days, key="t_horizon")
+                     help="Day 0 of the plan. Arrival dates are counted from here.")
+    c0[1].number_input("Planning horizon (days)", 7, 45, dc_.days, key="t_horizon")
     with st.expander("Tanks, arrivals and crude plan (inputs)", expanded=False):
-        st.markdown("**Tanks** · cap_t capacity · heel_t unpumpable bottom · inv0_t stock now · grade0 crude family in the tank "
-                    "(LS / MS / HS, blank = empty) · maint_from / maint_to days out of service (−1 = none)")
-        st.data_editor(TDF0, num_rows="dynamic", width="stretch", key="tanks")
-        st.file_uploader("Tank gauging snapshot (optional CSV: id, inv0_t) - overrides the stock column", type="csv", key="gauge_file")
-        st.markdown("**Expected arrivals** · qty_t tonnes · arrival_day from day 0 · dem_rate_usd_day penalty rate")
-        st.data_editor(PDF0, num_rows="dynamic", width="stretch", key="parcels")
-        c1, c2, c3 = st.columns(3)
-        c1.number_input("Plant draws light sweet (t/day)", 0, 40_000, 4_000, 500, key="t_ls")
-        c2.number_input("Plant draws medium sour (t/day)", 0, 40_000, 8_000, 500, key="t_ms")
-        c3.number_input("Plant draws heavy sour (t/day)", 0, 40_000, 4_000, 500, key="t_hs")
-        st.file_uploader("Crude plan by day, e.g. from PIMS / CDU schedule (optional CSV: day, LS_tpd, MS_tpd, HS_tpd)",
+        st.markdown("**Tanks** · cap_t capacity · heel_t unpumpable bottom · inv0_t stock now · grade0 crude family in the "
+                    "tank (LS / MS / HS, blank = empty) · under_maint Yes = out of service for the whole planning horizon")
+        st.data_editor(TDF0, num_rows="dynamic", width="stretch", key="tanks",
+                       column_config={"under_maint": st.column_config.SelectboxColumn("under_maint", options=["No", "Yes"],
+                                                                                      required=True, default="No"),
+                                      "grade0": st.column_config.SelectboxColumn("grade0", options=["", "LS", "MS", "HS"])})
+        if gfeed.ok:
+            st.caption(f"Stock column replaced by the plant gauging feed: {tank_src}")
+        st.markdown("**Expected arrivals** · arrival_date as per ETA · mmsi_imo lets the app take the date from the ship's "
+                    "live AIS ETA · qty_t tonnes · dem_rate_usd_day penalty rate")
+        st.data_editor(ss.get("arr_base", ADF0), num_rows="dynamic", width="stretch", key="arrivals",
+                       column_config={"arrival_date": st.column_config.DateColumn("arrival_date", format="DD MMM YYYY"),
+                                      "mmsi_imo": st.column_config.TextColumn("mmsi_imo", help="MMSI or IMO number for AIS lookup"),
+                                      "grade": st.column_config.SelectboxColumn("grade", options=["LS", "MS", "HS"]),
+                                      "vessel": st.column_config.TextColumn("vessel (ship name)")})
+        k1, k2 = st.columns([1.2, 1])
+        k1.checkbox("Take arrival dates from AIS where an MMSI / IMO is given (fresh positions only)", True, key="arr_ais_follow")
+        from src.marine import ais as _AIS
+        _ad = _AIS.AISStreamAdapter()
+        _ok, _why = _ad.available()
+        _ids = [str(x).strip() for x in adf_cur.get("mmsi_imo", pd.Series(dtype=str)) if str(x).strip() not in ("", "nan", "None")]
+        if k2.button("Fetch these ships' ETAs from AISStream", disabled=not (_ok and _ids), key="arr_fetch",
+                     help=_why if not _ok else ("Enter MMSI numbers first" if not _ids else "Listens for 30 s")):
+            res_ = _ad.fetch((-90.0, -180.0, 90.0, 180.0), 30, mmsi=_ids)
+            if res_.ok:
+                ss["arr_ais"] = res_.data
+                st.rerun()
+            else:
+                st.caption(f"⛔ {res_.message}")
+        st.dataframe(adf_cur[["id", "vessel", "arrival_date", "eta_source"]], hide_index=True, width="stretch")
+        st.markdown("**Plant throughput** (crude processed per day)")
+        k1, k2 = st.columns([1, 1.4])
+        if crude_df is not None:
+            _in = crude_df[(crude_df.day >= 0) & (crude_df.day < horizon_cur)]["total_tpd"].dropna()
+            k1.metric("Plant throughput (from the crude plan)", f"{thru_now:,.0f} t/day",
+                      f"range {_in.min():,.0f}–{_in.max():,.0f}" if len(_in) else None, delta_color="off")
+        else:
+            k1.number_input("Plant throughput (t/day)", 1_000, 60_000, 16_000, 500, key="t_thru",
+                            help="Used until a PIMS crude plan is uploaded or connected; then it is read from the plan.")
+        k2.file_uploader("PIMS crude plan (CSV: date or day, throughput_tpd; optional LS_tpd, MS_tpd, HS_tpd)",
                          type="csv", key="pims_file")
+        st.caption("Split by crude family (needed to keep incompatible crudes apart): "
+                   + (("from the plan's family columns where given, otherwise " if crude_df is not None else "")
+                      + "in proportion to the crude of each family available in tanks and arrivals: "
+                      + ", ".join(f"{g} {v:.0%}" for g, v in shares.items())))
     st.caption(f"Tank levels: {tank_src} · Crude plan: {plan_src} · Incoming ship arrives on day {arrival_day} at "
-               f"{arrival_hour:04.1f} h ({crude}, {cargo:,.0f} t) · matched to: {ship_match}")
-    if proj is not None:
-        ui.section("Tank readiness for the incoming ship")
-        gap_h = max(0.0, proj.expected_wait('rule') - proj.expected_wait('optimiser'))
-        ui.kpis([ui.kpi("Expected wait for tank space", f"{proj.expected_wait('optimiser'):.0f} h",
-                        f"{proj.chance_of_wait('optimiser'):.0%} chance of any wait", "good" if proj.expected_wait('optimiser') == 0 else "warn"),
-                 ui.kpi("Penalty value of the plan", ui.money(gap_h / 24 * rate * FX),
-                        "waiting avoided × daily rate (upper bound)", "good")])
-        if proj.note:
-            st.warning(proj.note)
+               f"{arrival_hour:04.1f} h ({crude}, {cargo:,.0f} t) · matched to: {ship_match} (set on 🎯 Voyage readiness)")
     try:
         with perf.stage("solver"):
             fp = run_full_plan(TDF_JSON, PDF_JSON, PLAN_JSON, horizon_cur)
@@ -961,8 +1116,8 @@ def page_tanks():
         rows.append(dict(tank=r_.tank, start=r_.receive_day, end=r_.receive_day + 1, kind="Receiving",
                          label=f"{r_.parcel}"))
     for t in tdf_cur.itertuples():
-        if pd.notna(t.maint_from) and t.maint_from >= 0:
-            rows.append(dict(tank=t.id, start=t.maint_from, end=t.maint_to + 1, kind="Maintenance", label="cleaning"))
+        if TR.is_yes(getattr(t, "under_maint", "No")):
+            rows.append(dict(tank=t.id, start=0, end=horizon_cur, kind="Maintenance", label="under maintenance"))
     c1, c2 = st.columns(2)
     with c1:
         if rows:
@@ -1118,32 +1273,38 @@ def page_laytime():
                             column_config={"cause": st.column_config.SelectboxColumn("Cause", options=list(CAUSES), required=True),
                                            "start": st.column_config.DatetimeColumn("Start", format="DD MMM YYYY HH:mm", step=60),
                                            "end": st.column_config.DatetimeColumn("End", format="DD MMM YYYY HH:mm", step=60)})
-    with st.expander("Contract terms for this bill", expanded=False):
+    with st.expander("Contract terms for this bill", expanded=True):
+        _apply_bill_terms_from_source()
+        lk = ss.get("b_locked", False)
         k1, k2, k3, k4 = st.columns(4)
-        layer = k1.radio("Contract layer", ["CHARTER_PARTY", "SALE_CONTRACT"], help="Charter party (FOB) or purchase contract (CFR).")
-        rev = k1.checkbox("Reversible laytime (load + discharge share one allowance)", False)
+        layer = k1.radio("Contract layer", ["CHARTER_PARTY", "SALE_CONTRACT"], key="b_layer",
+                         help="Charter party (FOB) or purchase contract (CFR).")
+        rev = k1.checkbox("Reversible laytime (load + discharge share one allowance)", key="b_rev", disabled=lk)
         if rev:
-            tot_lt = k2.number_input("Total laytime, load + discharge (h)", 0.0, 300.0, 72.0, 0.5)
-            used_load = k2.number_input("Already used at load port (h)", 0.0, 300.0, 36.0, 0.5)
+            tot_lt = k2.number_input("Total laytime, load + discharge (h)", 0.0, 400.0, key="b_tot_lt", disabled=lk)
+            used_load = k2.number_input("Already used at load port (h)", 0.0, 400.0, key="b_used_load")
             lt = max(0.0, tot_lt - used_load)
             k2.caption(f"Allowed at discharge = {lt:.1f} h")
         else:
-            lt = k2.number_input("Laytime allowed at discharge (h)", 0.0, 200.0, 36.0, 0.5)
-        rt = k2.number_input("Demurrage rate (USD/day)", 0, 200_000, 48_000, 500)
-        notice = k3.number_input("Notice period after NOR (h)", 0.0, 24.0, 6.0, 0.5)
-        rule = k3.selectbox("Laytime starts at", ["EARLIER_OF_NOTICE_OR_ALLFAST", "NOTICE_ONLY", "ALLFAST_ONLY"],
-                            format_func={"EARLIER_OF_NOTICE_OR_ALLFAST": "Earlier of notice expiry or all fast",
-                                         "NOTICE_ONLY": "Notice expiry only", "ALLFAST_ONLY": "All fast only"}.get)
-        nwin = k3.checkbox("NOR only valid 06:00–18:00", True)
-        fpreq = k3.checkbox("NOR needs free pratique first", False)
-        half = k4.multiselect("Causes counted at half rate", list(CAUSES), ["WEATHER_STORM", "STRIKE", "SHORE_BREAKDOWN"])
-        half_dem = k4.checkbox("Half rate still applies once on demurrage", True)
-        shift_rule = k4.radio("Shifting to berth while on demurrage", ["COUNT", "EXCLUDE"], horizontal=True)
-        k5, k6, k7 = st.columns(3)
-        warranty = k5.number_input("Pumping warranty (h, 0 = none)", 0.0, 72.0, 24.0, 1.0)
-        desp = k6.number_input("Despatch rate (USD/day, 0 = none)", 0, 200_000, 0, 500)
-        tbar = k7.number_input("Claim time bar (days, 0 = none)", 0, 365, 90, 5)
-        if st.button("Copy free time and rate from the sidebar ship"):
+            lt = k2.number_input("Laytime allowed at discharge (h)", 0.0, 400.0, key="b_lt", disabled=lk)
+        rt = k2.number_input("Demurrage rate (USD/day)", 0, 300_000, step=500, key="b_rt", disabled=lk)
+        notice = k3.number_input("Notice period after NOR (h)", 0.0, 48.0, step=0.5, key="b_notice", disabled=lk)
+        rule = k3.selectbox("Laytime starts at", ["EARLIER_OF_NOTICE_OR_ALLFAST", "NOTICE_ONLY", "ALLFAST_ONLY"], key="b_rule",
+                            disabled=lk, format_func={"EARLIER_OF_NOTICE_OR_ALLFAST": "Earlier of notice expiry or all fast",
+                                                      "NOTICE_ONLY": "Notice expiry only", "ALLFAST_ONLY": "All fast only"}.get)
+        nwin = k3.checkbox("NOR only valid 06:00–18:00", key="b_nwin", disabled=lk)
+        fpreq = k3.checkbox("NOR needs free pratique first", key="b_fpreq", disabled=lk)
+        half = k4.multiselect("Causes counted at half rate", list(CAUSES), key="b_half", disabled=lk)
+        half_dem = k4.checkbox("Half rate still applies once on demurrage", key="b_half_dem", disabled=lk)
+        shift_rule = k4.radio("Shifting to berth while on demurrage", ["COUNT", "EXCLUDE"], horizontal=True, key="b_shift", disabled=lk)
+        k5, k6, k7, k8 = st.columns(4)
+        warranty = k5.number_input("Pumping warranty (h, 0 = none)", 0.0, 96.0, step=1.0, key="b_warranty", disabled=lk)
+        desp = k6.number_input("Despatch rate (USD/day, 0 = none)", 0, 300_000, step=500, key="b_desp", disabled=lk)
+        tbar = k7.number_input("Claim time bar (days, 0 = none)", 0, 730, step=5, key="b_tbar", disabled=lk)
+        shex = k8.multiselect("Excepted days (SHEX)", list(WEEKDAYS), key="b_shex", disabled=lk,
+                              help="Days that do not count as laytime, e.g. Sunday for SHEX. Empty = SHINC.")
+        wwd = k8.checkbox("Weather working days (weather time excluded)", key="b_wwd", disabled=lk)
+        if st.button("Copy free time and rate from the sidebar ship", disabled=lk):
             st.info(f"Sidebar: {laytime:.1f} h, USD {rate:,.0f}/day - enter these above if this bill is for that ship.")
     b1, b2, b3, b4 = st.columns(4)
     billed = b1.number_input("Owner's bill (USD, 0 = none)", 0.0, 5_000_000.0, 35_000.0, 500.0)
@@ -1179,22 +1340,13 @@ def page_laytime():
     terms = ContractTerms(layer=layer, laytime_allowed_h=lt, demurrage_rate_usd_day=rt, notice_period_h=notice,
                           commence_rule=rule, nor_tender_window=(6, 18) if nwin else None, nor_requires_free_pratique=fpreq,
                           despatch_rate_usd_day=desp, half_rate_causes=tuple(half), half_rate_applies_on_demurrage=half_dem,
-                          shifting_on_demurrage=shift_rule, pumping_warranty_h=warranty or None, time_bar_days=tbar or None)
-    bill_contract = "typed on this screen"
-    try:
-        act_b = CS.active_contracts(CONTRACT_PATH)
-    except Exception:
-        act_b = pd.DataFrame()
-    if len(act_b):
-        bc = st.selectbox("Verify the bill against", ["Terms typed on this screen"] +
-                          [f"Approved contract {r_.contract_ref} (v{r_.version})" for r_ in act_b.itertuples()], key="bill_ctr",
-                          index=1, help="Approved contracts come from the Contract intelligence screen; their values replace the typed ones.")
-        if not bc.startswith("Terms"):
-            row_b = act_b.iloc[[f"Approved contract {r_.contract_ref} (v{r_.version})" for r_ in act_b.itertuples()].index(bc)]
-            ov = {k_: (tuple(v_) if isinstance(v_, list) else v_) for k_, v_ in json.loads(row_b.terms).items()}
-            terms = replace(terms, **{k_: v_ for k_, v_ in ov.items() if k_ in ContractTerms.__dataclass_fields__})
-            bill_contract = f"approved contract {row_b.contract_ref} v{row_b.version}"
-            st.caption(f"🔒 Using {bill_contract}: " + ", ".join(sorted(ov)))
+                          shifting_on_demurrage=shift_rule, pumping_warranty_h=warranty or None, time_bar_days=tbar or None,
+                          excepted_weekdays=tuple(WEEKDAYS[d_] for d_ in shex),
+                          excluded_causes=("WEATHER_STORM", "WEATHER_BERTHING") if wwd else ())
+    bill_contract = ss.get("b_contract_label", "typed on this screen")
+    if ss.get("b_locked") and ss.get("b_approved_terms"):        # approved contract: its exact engine terms win
+        ov = ss["b_approved_terms"]
+        terms = replace(terms, **{k_: v_ for k_, v_ in ov.items() if k_ in ContractTerms.__dataclass_fields__})
     try:
         with perf.stage("engine"):
             res = calculate(sof, terms)
@@ -1490,6 +1642,7 @@ OPS = dict(FX=FX, n=n, plan=plan, base_p=base_p, vclass=vclass, cargo=cargo, cru
            rate=rate, basis=basis, window=window, vpump=vpump, shore=shore, queue=queue, cong=cong, proj=proj,
            ullage_ready=ullage_ready, TDF_JSON=TDF_JSON, PDF_JSON=PDF_JSON, PLAN_JSON=PLAN_JSON, horizon=horizon_cur,
            day0=day0, arrival_day=arrival_day, replace_id="" if ship_match.startswith("Add") else ship_match,
+           match_opts=match_opts, ship_match=ship_match, adf=adf_cur,
            TANK_SRC=TANK_SRC, DELAY_SRC=DELAY_SRC, contract_label=contract_label, vessel_id=vessel_id,
            vessel_name=vessel_name or vessel_id or f"{vclass} (incoming ship)", imo=str(ss.get("v_mmsi", "") or "").strip(),
            eta_basis="AIS (live)" if ss.get("v_follow") else "typed in the sidebar", ship_line=ship_line, risk=sim,
@@ -1500,7 +1653,7 @@ OPS = dict(FX=FX, n=n, plan=plan, base_p=base_p, vclass=vclass, cargo=cargo, cru
            mi_ctx=dict(imo=str(ss.get("v_mmsi", "") or "").strip(), eta_live=bool(ss.get("v_follow")),
                        eta_basis="AIS (live)" if ss.get("v_follow") else "typed in the sidebar",
                        tank_live=gfeed.ok, tank_src=tank_src, plan_live=pfeed.ok, plan_src=plan_src,
-                       maint_given=bool(tdf_cur.get("maint_from", pd.Series(dtype=float)).notna().any()),
+                       maint_given=bool(tdf_cur["under_maint"].map(TR.is_yes).any()) if "under_maint" in tdf_cur else False,
                        arrivals_n=len(pdf_cur), rate_given=False,
                        rate_basis=f"sidebar pump rate {vpump:,} t/h, shore {shore:,} t/h (defaults unless changed)",
                        jetty_live=bool(cong is not None and cong.ok and not cong.source.startswith("Synthetic")),

@@ -24,7 +24,8 @@ Three feeds that replace hand-typed sidebar values when they are available:
    Read from a URL or file path set in Streamlit secrets / environment variables (never typed in the
    app). Nothing is read and nothing is claimed when they are not configured.
      PLANT_GAUGING_SOURCE  CSV / JSON with columns id, inv0_t [, ts]
-     PIMS_PLAN_SOURCE      CSV / JSON with columns day (or date), LS_tpd, MS_tpd, HS_tpd
+     PIMS_PLAN_SOURCE      CSV / JSON with columns day (or date) and throughput_tpd (total), optionally
+                           LS_tpd, MS_tpd, HS_tpd
      PLANT_API_TOKEN       optional bearer token for the URLs
      PLANT_STALE_AFTER_MIN optional, default 360 (gauging older than this is flagged STALE)
 """
@@ -231,19 +232,10 @@ def crude_plan(day0: date) -> PlantFeed:
         df = _read(src)
     except Exception as e:
         return PlantFeed(True, False, message=f"Crude plan feed unreachable: {e}", source=_short(src))
-    cols = {c: c.strip() for c in df.columns}
-    df = df.rename(columns=cols)
-    low = {c.lower(): c for c in df.columns}
-    if "day" not in low and "date" in low:
-        d = pd.to_datetime(df[low["date"]], errors="coerce")
-        df["day"] = (d - pd.Timestamp(day0)).dt.days
-    elif "day" in low:
-        df["day"] = pd.to_numeric(df[low["day"]], errors="coerce")
-    else:
-        return PlantFeed(True, False, message="Crude plan feed needs a day or date column", source=_short(src))
-    for g in ("LS", "MS", "HS"):
-        c = low.get(f"{g.lower()}_tpd")
-        df[f"{g}_tpd"] = pd.to_numeric(df[c], errors="coerce") if c else np.nan
-    df = df.dropna(subset=["day"])
-    return PlantFeed(True, True, df[["day", "LS_tpd", "MS_tpd", "HS_tpd"]], f"{len(df)} plan days", _short(src),
+    from .tank_readiness import parse_crude_plan
+    try:
+        out = parse_crude_plan(df, day0)
+    except ValueError as e:
+        return PlantFeed(True, False, message=f"Crude plan feed: {e}", source=_short(src))
+    return PlantFeed(True, True, out, f"{len(out)} plan days", _short(src),
                      freshness="PLAN")
